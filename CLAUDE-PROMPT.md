@@ -30,6 +30,11 @@ no other action needed. If the app isn't running, launch it first:
 `<clone folder>\bin\Debug\net10.0-windows\ArtifactViewer.exe`
 (build with `dotnet build` from the clone folder if the exe is missing).
 
+On macOS the same contract applies with these paths: watch folder
+`~/Documents/claude_artifacts`, state and control files in
+`~/Library/Application Support/ArtifactViewer/` (`settings.json`,
+`current.txt`, `tabs.json`, `command.txt`, `command-result.txt`).
+
 **Supported formats:**
 - **Markdown** (`.md`) — GitHub-style rendering with syntax-highlighted code
   blocks and ```mermaid diagram fences (both work offline). Prefer this for

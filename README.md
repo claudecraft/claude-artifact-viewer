@@ -160,7 +160,11 @@ documented boundary rather than a code restriction.
 ### Is it safe?
 
 Fair question for an unsigned 63 MB binary from an account you've never heard of.
-What's on offer instead of a signature:
+(The **macOS build** answers it the traditional way: Developer ID-signed and
+notarized by Apple, so Gatekeeper vouches for it. The Windows build is unsigned
+because Windows code-signing certificates are an ongoing cost with identity
+checks that don't fit a pseudonymous free tool.) What's on offer instead of a
+signature:
 
 - **The build is public.** Every release is built from its tag by
   [the release workflow](.github/workflows/release.yml) on a GitHub-hosted
@@ -248,8 +252,14 @@ Deliberately not planned:
 - **Telemetry or analytics.** Nothing is collected, and nothing will be. The only
   network calls are listed under [What touches the network](#what-touches-the-network).
 
-Not a non-goal, just not done yet: **macOS and Linux.** Windows-only today because
-it's WPF; cross-platform support is planned.
+**macOS is here** (in beta): a native build under [`mac/`](mac/), rewritten in
+Tauri on the same rendering engine contracts — same watch folder behavior, same
+control channel, same SQL view. Signed and notarized, so it installs without
+warnings. Grab the `.dmg` from the latest `v2.x` release; macOS 11+, Apple
+Silicon and Intel. Its folders live where a Mac expects them: the watch folder
+at `~/Documents/claude_artifacts`, settings and the control channel in
+`~/Library/Application Support/ArtifactViewer/`. Linux is the remaining
+not-done-yet, and the Tauri rewrite is most of the way there.
 
 ## Teaching Claude Code to use it
 

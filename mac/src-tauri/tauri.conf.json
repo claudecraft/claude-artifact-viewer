@@ -18,7 +18,10 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "macOS": {
       "minimumSystemVersion": "11.0"
     },
@@ -32,6 +35,16 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg0OTBDNDFFNEE4MTczRTYKUldUbWM0RktIc1NRaEhhQjFVQTMxY0FHQmhtUmJ1d0RhZXVUZ1lJdS9NcTR4V2x3a2k0c3U5dFkK",
+      "endpoints": [
+        "https://github.com/claudecraft/claude-artifact-viewer/releases/download/beta-latest/latest.json",
+        "https://github.com/claudecraft/claude-artifact-viewer/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

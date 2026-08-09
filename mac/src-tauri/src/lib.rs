@@ -9,6 +9,7 @@ mod seed;
 mod settings;
 mod show;
 mod state;
+mod update;
 mod watcher;
 mod zoom;
 
@@ -169,6 +170,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol("artifacts", |ctx, request| {
             let dirs = ctx.app_handle().state::<Dirs>();
             protocol::serve(&dirs, protocol::Host::Artifacts, &request)
@@ -183,6 +186,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             layout_probe,
+            update::install_update,
+            update::open_releases,
             commands::select,
             commands::close_tab,
             commands::close_others,
@@ -303,6 +308,8 @@ pub fn run() {
             }
             // After the first rescan, so `show` has a populated scan to resolve against
             control::start(app.handle());
+            app.manage(update::PendingUpdate(std::sync::Mutex::new(None)));
+            update::check_on_launch(app.handle());
 
             // Chrome layout arrives when the page loads and calls layout_probe
             // with its real measurements; no timer needed.

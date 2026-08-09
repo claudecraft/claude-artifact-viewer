@@ -155,3 +155,32 @@ body { display: flex; flex-direction: column; }
 }
 .tab:hover .close, .tab.selected .close { visibility: visible; }
 .tab .close:hover { background: #4a4a4a; color: #fff; }
+
+/* ---- Update banner ---- */
+
+#update-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: #2e2921;
+  border-bottom: 1px solid #4a3d28;
+  color: #e0c9a0;
+  font-size: 12px;
+}
+#update-banner[hidden] { display: none; }
+#update-msg { flex: 1; }
+#update-banner button {
+  background: transparent;
+  border: 1px solid #6a5a3a;
+  border-radius: 4px;
+  color: #e0c9a0;
+  font-size: 12px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+#update-banner button:hover { background: #3a3227; }
+#update-banner button:disabled { opacity: 0.6; cursor: default; }
+#update-install { border-color: #e0a030 !important; color: #e0a030 !important; font-weight: 600; }
+#update-dismiss { border: 0 !important; padding: 3px 6px !important; }

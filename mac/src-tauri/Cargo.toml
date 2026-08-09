@@ -34,6 +34,8 @@ tauri-plugin-dialog = "2"
 chrono = "0.4.45"
 arboard = "3"
 image = "0.25"
+tauri-plugin-updater = "2.10.1"
+tauri-plugin-process = "2.3.1"
 
 # Pinned to the objc2 generation in wry's dependency tree (Cargo.lock has
 # objc2 0.6.x / objc2-app-kit 0.3.x / objc2-web-kit 0.3.x / block2 0.6.x) —

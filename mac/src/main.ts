@@ -209,6 +209,29 @@ tb.keep.addEventListener("contextmenu", (e) => {
 });
 tb.float.addEventListener("click", () => invoke("toggle_always_on_top").catch(() => {}));
 
+
+// ---- Update banner (mirrors the Windows UpdateBanner UX) ----
+const banner = el("update-banner");
+const bannerMsg = el("update-msg");
+const bannerInstall = el("update-install") as HTMLButtonElement;
+
+function setBanner(visible: boolean) {
+  banner.hidden = !visible;
+  probe(); // the banner shifts the strips down; report the new content top
+}
+
+bannerInstall.addEventListener("click", () => {
+  bannerInstall.disabled = true;
+  bannerInstall.textContent = "Downloading…";
+  invoke("install_update").catch((e) => {
+    bannerInstall.disabled = false;
+    bannerInstall.textContent = "Install now";
+    bannerMsg.textContent = `Update failed: ${e}`;
+  });
+});
+el("update-notes").addEventListener("click", () => invoke("open_releases").catch(() => {}));
+el("update-dismiss").addEventListener("click", () => setBanner(false));
+
 window.addEventListener("resize", probe);
 probe();
 
@@ -220,4 +243,15 @@ Promise.all([
     render();
   }),
   listen("toggle-sidebar", () => toggleSidebar()),
+  listen("update-available", (e) => {
+    const u = e.payload as { version: string };
+    bannerMsg.textContent = `Version ${u.version} is available.`;
+    setBanner(true);
+  }),
+  listen("update-progress", (e) => {
+    const pr = e.payload as { receivedMb: number; totalMb: number | null };
+    bannerInstall.textContent = pr.totalMb
+      ? `Downloading… ${pr.receivedMb.toFixed(0)} / ${pr.totalMb.toFixed(0)} MB`
+      : `Downloading… ${pr.receivedMb.toFixed(0)} MB`;
+  }),
 ]).then(() => invoke("request_view_model")).catch(() => {});

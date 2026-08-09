@@ -5,6 +5,7 @@
   .nb-err pre { background: #3a1d1d; border-color: #6b2b2b; color: #ffb3b3; }
   .nb-out img { max-width: 100%; background: #fff; border-radius: 4px; padding: 4px; }
   @media print {
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .nb-cell { break-inside: avoid; }
     .nb-in { color: #487a3a; }
     .nb-out { border-left-color: #c8c8c8; }

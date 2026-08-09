@@ -85,6 +85,8 @@
   .hljs { background: none; }
 
   @media print {
+    /* WKWebView only prints backgrounds (batch banding, header fills) with this */
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { background: #fff; display: block; }
     #idx { display: none; }
     .batch { background: #fff; border-top-color: #C8C8C8; }

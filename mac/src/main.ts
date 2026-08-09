@@ -100,11 +100,11 @@ function makeTab(tab: TabVm): HTMLElement {
   });
   node.appendChild(close);
   node.addEventListener("click", () => invoke("select", { path: tab.path }).catch(() => {}));
-  // Native context menus (pin/copy/close-others…) land in M5; middle-of-the-road
-  // affordance until then: right-click toggles pin.
+  // Native context menu (pin/copy/export/close-others…) — Rust builds and
+  // pops it at the cursor and routes clicks to the same commands as ours.
   node.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    invoke(tab.pinned ? "unpin_tab" : "pin_tab", { path: tab.path }).catch(() => {});
+    invoke("tab_context", { path: tab.path, x: e.clientX, y: e.clientY }).catch(() => {});
   });
   return node;
 }

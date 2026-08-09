@@ -63,6 +63,7 @@ const CSV_CSS: &str = r#"  body { margin: 0; background: #1E1E1E; color: #d4d4d4
   tbody tr:nth-child(even) { background: #242424; }
   .err, .note { padding: 12px; color: #9a9a9a; }
   @media print {
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { background: #fff; color: #1a1a1a; }
     td, th { border-color: #b4b4b4; white-space: pre-wrap; }
     th { background: #ececec; color: #1a1a1a; }

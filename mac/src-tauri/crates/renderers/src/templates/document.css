@@ -29,6 +29,9 @@
      screen view doesn't need. Page margins come from the host's print settings,
      not @page. */
   @media print {
+    /* WebView2 had ShouldPrintBackgrounds=true; WKWebView's only switch is
+       this CSS property. Without it table shading and code blocks print white. */
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     :root { color-scheme: light; }
     body { background: #fff; color: #1a1a1a; max-width: none; margin: 0; padding: 0;
            font-size: 10.5pt; line-height: 1.5; }

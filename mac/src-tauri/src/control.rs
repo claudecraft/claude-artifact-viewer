@@ -21,6 +21,7 @@ use crate::commands;
 use crate::scanner;
 use crate::settings;
 use crate::state::{path_eq, Dirs, Tabs, CODE_EXTENSIONS};
+use crate::{capture, pdf};
 
 /// Backstop for a command file that can't be deleted — bounded work per event.
 const MAX_COMMANDS_PER_BATCH: usize = 10;
@@ -115,14 +116,18 @@ fn process_command_file(app: &AppHandle) {
         };
 
         let outcome = match verb.as_str() {
-            // M5 wires capture and pdf up (WKWebView takeSnapshot / printOperation)
-            "capture" => Err("capture lands in the next update".to_string()),
-            "pdf" => Err("pdf lands in the next update".to_string()),
+            "capture" => capture::cmd_capture(app, &arg),
+            "pdf" => pdf::cmd_pdf(app, &arg),
             "show" => cmd_show(app, &arg),
             "scroll-to" => cmd_scroll_to(app, &arg),
             "copy" => cmd_copy(app, &arg),
             "share" => cmd_share(app, &arg),
             "focus" => cmd_focus(app, &arg),
+            // Dev-only test hook, not part of the Windows verb contract:
+            // drives the same zoom the View menu drives, so headless tests
+            // can assert persistence and reapply-on-load.
+            #[cfg(debug_assertions)]
+            "zoom" => cmd_zoom(app, &arg),
             _ => Err(format!(
                 "unknown command '{verb}' (capture | show | scroll-to | pdf | copy | share | focus)"
             )),
@@ -199,7 +204,7 @@ fn cmd_show(app: &AppHandle, arg: &str) -> Result<String, String> {
 
 /// Path.GetFullPath semantics: resolve against the current directory and
 /// normalize `.` and `..` lexically — the target need not exist.
-fn full_path(arg: &str) -> String {
+pub fn full_path(arg: &str) -> String {
     let p = Path::new(arg);
     let abs = if p.is_absolute() {
         p.to_path_buf()
@@ -472,21 +477,48 @@ fn cmd_scroll_to(app: &AppHandle, arg: &str) -> Result<String, String> {
     }
 }
 
+/// Dev-only companion to the menu items: "zoom in | out | reset | <factor>".
+#[cfg(debug_assertions)]
+fn cmd_zoom(app: &AppHandle, arg: &str) -> Result<String, String> {
+    match arg {
+        "in" => crate::zoom::step(app, 0.1),
+        "out" => crate::zoom::step(app, -0.1),
+        "reset" | "" => crate::zoom::set(app, 1.0),
+        other => crate::zoom::set(app, other.parse::<f64>().map_err(|e| e.to_string())?),
+    }
+    Ok(crate::zoom::status_label())
+}
+
 // ---------- clipboard ----------
 
-/// Puts an artifact on the clipboard and describes what landed there
-/// (the Windows CopyArtifact).
-fn copy_artifact(app: &AppHandle, path: &str) -> Result<String, String> {
-    if !Path::new(path).is_file() {
-        return Err("the artifact is no longer on disk".to_string());
-    }
-    let ext = Path::new(path)
+/// Whether `copy` would put the file's source text on the clipboard —
+/// shared with the tab context menu's label/enabled logic.
+pub fn can_copy_text(path: &str) -> bool {
+    let ext = ext_of(path);
+    TEXT_COPY_EXTENSIONS.contains(&ext.as_str()) || CODE_EXTENSIONS.contains(&ext.as_str())
+}
+
+pub fn can_copy_image(path: &str) -> bool {
+    IMAGE_COPY_EXTENSIONS.contains(&ext_of(path).as_str())
+}
+
+fn ext_of(path: &str) -> String {
+    Path::new(path)
         .extension()
         .and_then(|e| e.to_str())
         .map(|e| e.to_ascii_lowercase())
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
 
-    if TEXT_COPY_EXTENSIONS.contains(&ext.as_str()) || CODE_EXTENSIONS.contains(&ext.as_str()) {
+/// Puts an artifact on the clipboard and describes what landed there
+/// (the Windows CopyArtifact). Blocking (hops to the main thread inside) —
+/// call from the control thread or a worker.
+pub fn copy_artifact(app: &AppHandle, path: &str) -> Result<String, String> {
+    if !Path::new(path).is_file() {
+        return Err("the artifact is no longer on disk".to_string());
+    }
+
+    if can_copy_text(path) {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         let lines = if text.is_empty() {
             0
@@ -501,7 +533,7 @@ fn copy_artifact(app: &AppHandle, path: &str) -> Result<String, String> {
         return Ok(format!("copied {} lines → clipboard", group_thousands(lines)));
     }
 
-    if IMAGE_COPY_EXTENSIONS.contains(&ext.as_str()) {
+    if can_copy_image(path) {
         let img = image::open(path).map_err(|e| e.to_string())?.to_rgba8();
         let (width, height) = img.dimensions();
         let bytes = img.into_raw();
@@ -519,12 +551,12 @@ fn copy_artifact(app: &AppHandle, path: &str) -> Result<String, String> {
         return Ok("copied image → clipboard".to_string());
     }
 
-    Err(format!("can't copy .{ext} files"))
+    Err(format!("can't copy .{} files", ext_of(path)))
 }
 
 // ---------- plumbing ----------
 
-fn rendered_path(app: &AppHandle) -> Result<String, String> {
+pub fn rendered_path(app: &AppHandle) -> Result<String, String> {
     app.state::<Tabs>()
         .0
         .lock()

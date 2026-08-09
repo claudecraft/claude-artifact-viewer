@@ -334,6 +334,15 @@ pub fn toggle_always_on_top(app: AppHandle) {
     do_toggle_float(&app);
 }
 
+/// Right-click on a tab: pop the native context menu. x/y arrive from the
+/// chrome but the popup lands at the cursor (same place, no coordinate-space
+/// translation between the child webview and the window).
+#[tauri::command]
+pub fn tab_context(app: AppHandle, path: String, x: f64, y: f64) {
+    let _ = (x, y);
+    crate::menu::popup_tab_menu(&app, path);
+}
+
 /// Shared by the 📌 button and the Window > Float on Top menu item.
 pub fn do_toggle_float(app: &AppHandle) {
     let tabs = app.state::<Tabs>();

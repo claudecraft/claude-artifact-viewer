@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Manager};
 
@@ -8,6 +9,97 @@ use renderers::{renderer_for, Hosts, Renderer};
 
 use crate::protocol::{origin, Host};
 use crate::state::{Dirs, Origin};
+
+// ---------- render-done sequencing ----------
+//
+// Rendering is asynchronous inside the page (highlight.js, mermaid, the
+// office/csv renderers), so a PDF export or capture has to wait for it to
+// settle. Pages we generate fire 'render-done' exactly once; anything WebKit
+// renders natively (images, PDFs, user-authored HTML) only gives us the
+// load-finished callback. The Windows counterpart is _renderSignal/_navSignal
+// around WaitForRenderAsync (MainWindow.xaml.cs).
+
+/// A one-shot, settable-once condition the control thread can block on.
+struct Flag {
+    done: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl Flag {
+    fn new() -> Arc<Self> {
+        Arc::new(Flag { done: Mutex::new(false), cv: Condvar::new() })
+    }
+
+    fn set(&self) {
+        *self.done.lock().unwrap() = true;
+        self.cv.notify_all();
+    }
+
+    /// Waits until set or the budget runs out — printing a partial page beats
+    /// hanging on an export (offline mermaid never finishes, for instance).
+    fn wait(&self, budget: Duration) {
+        let guard = self.done.lock().unwrap();
+        let _ = self.cv.wait_timeout_while(guard, budget, |done| !*done);
+    }
+}
+
+/// The signals armed for the navigation currently on its way. Managed state.
+pub struct RenderGate(Mutex<Armed>);
+
+struct Armed {
+    /// Whether the destination is a generated page that will fire 'render-done'
+    /// (everything but Renderer::Native — the Windows _expectRenderSignal set:
+    /// md/markdown/ipynb/docx/xlsx/csv/tsv/svg/sql + code).
+    expect_signal: bool,
+    render: Arc<Flag>,
+    nav: Arc<Flag>,
+}
+
+impl RenderGate {
+    pub fn new() -> Self {
+        Self(Mutex::new(Armed {
+            expect_signal: false,
+            render: Flag::new(),
+            nav: Flag::new(),
+        }))
+    }
+
+    /// Arm synchronously BEFORE navigating (the documented invariant): a
+    /// caller that selects a tab and immediately waits must find fresh
+    /// signals, or it would wait on the previous page's already-completed
+    /// signal and print the page it replaced.
+    fn arm(&self, expect_signal: bool) {
+        let mut a = self.0.lock().unwrap();
+        a.expect_signal = expect_signal;
+        a.render = Flag::new();
+        a.nav = Flag::new();
+    }
+
+    /// The content page emitted 'render-done' (wired via listen_any in lib.rs).
+    pub fn render_done(&self) {
+        self.0.lock().unwrap().render.clone().set();
+    }
+
+    /// The content webview finished loading (wired via on_page_load in lib.rs).
+    pub fn nav_done(&self) {
+        self.0.lock().unwrap().nav.clone().set();
+    }
+}
+
+/// WaitForRenderAsync: 12 s budget for a render-done signal (mermaid and the
+/// office renderers can be slow), 5 s for a bare navigation, then 150 ms for
+/// layout to settle after the last script mutation. Blocking — call it from
+/// the control thread or a worker, never the main thread.
+pub fn wait_for_render(app: &AppHandle) {
+    let (expect, render, nav) = {
+        let gate = app.state::<RenderGate>();
+        let a = gate.0.lock().unwrap();
+        (a.expect_signal, a.render.clone(), a.nav.clone())
+    };
+    let (flag, secs) = if expect { (render, 12) } else { (nav, 5) };
+    flag.wait(Duration::from_secs(secs));
+    std::thread::sleep(Duration::from_millis(150));
+}
 
 /// Monotonic show-generation counter. Each generated render gets its own file
 /// (`render/<gen>-current.html`), which removes the shared-file writer/navigator
@@ -32,7 +124,10 @@ pub fn show_path(app: &AppHandle, path: &Path, from: Origin) -> Result<(), Strin
         .unwrap_or_default();
     let ticks = ticks();
 
-    let url = match renderer_for(&ext) {
+    let renderer = renderer_for(&ext);
+    let expect_signal = !matches!(renderer, Renderer::Native);
+
+    let url = match renderer {
         Renderer::Markdown => {
             let text = read_text(path)?;
             write_page(&dirs, renderers::markdown::build_markdown_html(&hosts, &text), ticks)?
@@ -88,6 +183,9 @@ pub fn show_path(app: &AppHandle, path: &Path, from: Origin) -> Result<(), Strin
         .get_webview("content")
         .ok_or("content webview missing")?;
     let parsed = url.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+    // Between here and the navigate call nothing may yield: wait_for_render's
+    // snapshot must see this navigation's signals, not the previous one's.
+    app.state::<RenderGate>().arm(expect_signal);
     webview.navigate(parsed).map_err(|e| e.to_string())
 }
 

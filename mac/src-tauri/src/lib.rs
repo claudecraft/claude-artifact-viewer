@@ -1,6 +1,8 @@
+mod capture;
 mod commands;
 mod control;
 mod menu;
+mod pdf;
 mod protocol;
 mod scanner;
 mod seed;
@@ -8,14 +10,17 @@ mod settings;
 mod show;
 mod state;
 mod watcher;
+mod zoom;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use tauri::{
-    webview::WebviewBuilder, window::WindowBuilder, LogicalPosition, LogicalSize, Manager,
-    WebviewUrl, WindowEvent,
+    webview::{PageLoadEvent, WebviewBuilder},
+    window::WindowBuilder,
+    DragDropEvent, Listener, LogicalPosition, LogicalSize, Manager, WebviewEvent, WebviewUrl,
+    WindowEvent,
 };
 
 use state::{Dirs, Tabs, TabsState};
@@ -196,7 +201,17 @@ pub fn run() {
             commands::change_watch_dir,
             commands::trash_file,
             commands::toggle_always_on_top,
+            commands::tab_context,
         ])
+        // Drops over either webview import into the watch folder — wry's
+        // native drag-drop interception replaces both Windows paths (the WPF
+        // Window_Drop and the injected files-dropped page script).
+        .on_webview_event(|webview, event| {
+            let WebviewEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event else {
+                return;
+            };
+            scanner::import_files(webview.app_handle(), paths);
+        })
         .setup(|app| {
             let home = PathBuf::from(std::env::var("HOME").expect("HOME not set"));
             // Contract with Claude Code: same layout as %LOCALAPPDATA%\ArtifactViewer on Windows.
@@ -223,6 +238,17 @@ pub fn run() {
                 ..Default::default()
             })));
 
+            // capture/pdf sequencing: generated pages emit 'render-done' on the
+            // event bus; the gate pairs it with the arm-before-navigate in show.rs.
+            app.manage(show::RenderGate::new());
+            {
+                let handle = app.handle().clone();
+                app.listen_any("render-done", move |_| {
+                    handle.state::<show::RenderGate>().render_done();
+                });
+            }
+            zoom::init(&app_data);
+
             // Before the first rescan, so it's simply there as the newest artifact
             seed::seed_welcome(&app_data, &watch, cli.from_args, &seed::welcome_source(app));
 
@@ -247,7 +273,16 @@ pub fn run() {
                 WebviewBuilder::new(
                     "content",
                     WebviewUrl::External("render://localhost/empty".parse().unwrap()),
-                ),
+                )
+                // Load-finished doubles as the nav signal for native renders
+                // (images, PDFs, raw HTML) and as the zoom-reapply hook.
+                .on_page_load(|webview, payload| {
+                    if matches!(payload.event(), PageLoadEvent::Finished) {
+                        let app = webview.app_handle();
+                        app.state::<show::RenderGate>().nav_done();
+                        zoom::apply(app);
+                    }
+                }),
                 LogicalPosition::new(0.0, stored(&CONTENT_TOP)),
                 LogicalSize::new(size.width, size.height - stored(&CONTENT_TOP)),
             )?;

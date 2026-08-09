@@ -3,7 +3,7 @@
 //! lives here in Rust; the chrome webview renders from the `view-model` event
 //! this module emits after every change.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Local};
 use serde::Serialize;
@@ -368,6 +368,46 @@ pub fn step(app: &AppHandle, delta: i64) {
     let idx = (at.max(0) + delta).clamp(0, order.len() as i64 - 1) as usize;
     select_entry(app, &mut t, &order[idx].path.clone());
     emit_state(app, &t);
+}
+
+/// Drag & drop import — the Windows ImportFiles port. Copies supported files
+/// into the watch folder (overwriting: dropping a revised version of the same
+/// deliverable is the common case), bumps their mtime so they sort newest,
+/// and selects the last one imported. Files already in the watch folder just
+/// get selected. Directories and unsupported extensions are skipped silently.
+pub fn import_files(app: &AppHandle, dropped: &[PathBuf]) {
+    let watch = app.state::<Dirs>().watch.read().unwrap().clone();
+    let mut last_added: Option<String> = None;
+    let mut imported = 0usize;
+
+    for src in dropped {
+        if !src.is_file() || !is_supported(src) {
+            continue; // skips directories too
+        }
+        let Some(name) = src.file_name() else { continue };
+        let dst = watch.join(name);
+        let dst_s = dst.to_string_lossy().to_string();
+        if path_eq(&src.to_string_lossy(), &dst_s) {
+            last_added = Some(dst_s); // already in the watch folder — just show it
+            continue;
+        }
+        if std::fs::copy(src, &dst).is_err() {
+            continue; // locked/unreadable source — skip it
+        }
+        // Copy preserves the source timestamp; bump it so the file sorts newest
+        if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&dst) {
+            let _ = f.set_modified(std::time::SystemTime::now());
+        }
+        imported += 1;
+        last_added = Some(dst_s);
+    }
+
+    let Some(last) = last_added else { return };
+    rescan(app, false);
+    select_or_reopen(app, &last);
+    if imported > 0 {
+        set_status(app, format!("imported {imported} file(s)"));
+    }
 }
 
 /// Transient status message ("kept → …", errors) — replaces the timestamp

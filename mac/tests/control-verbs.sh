@@ -141,9 +141,11 @@ check "8a show (sequential)" "$ACK" ok 'warehouse-procs\.sql'
 ACK=$(send 'copy')
 check "8b copy current (sequential)" "$ACK" ok 'copied [0-9,]+ lines'
 
-# 9. pdf is recognized but deferred to M5
+# 9. pdf (M5): prints the current artifact beside its source
+rm -f "$WATCH/warehouse-procs.pdf"
 ACK=$(send 'pdf')
-check "9 pdf stub" "$ACK" error 'pdf lands in the next update'
+check "9 pdf current artifact" "$ACK" ok 'warehouse-procs\.pdf'
+rm -f "$WATCH/warehouse-procs.pdf"
 
 # 10. unknown verb lists the vocabulary
 ACK=$(send 'frobnicate now')

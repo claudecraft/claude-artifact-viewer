@@ -172,7 +172,8 @@ fn share(app: &AppHandle, mv: bool) {
 
 /// The outbound half of sharing. Overwrites by name, matching drag & drop:
 /// sharing a revised version of the same deliverable is the common case.
-fn share_to_team(app: &AppHandle, src: &str, mv: bool) -> Result<String, String> {
+/// Shared with the control channel's `share` verb so both behave identically.
+pub fn share_to_team(app: &AppHandle, src: &str, mv: bool) -> Result<String, String> {
     let team = app.state::<Dirs>().team.read().unwrap().clone();
     let Some(team) = team else {
         return Err(

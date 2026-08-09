@@ -127,18 +127,26 @@ impl TabsState {
 
 pub struct Tabs(pub Mutex<TabsState>);
 
-pub const SUPPORTED_EXTENSIONS: &[&str] = &[
-    "md", "markdown", "ipynb", "html", "htm", "pdf", "svg", "png", "jpg", "jpeg", "gif", "webp",
-    "bmp", "ico", "avif", "docx", "xlsx", "csv", "tsv", "mp4", "webm", "mp3", "wav",
-    // CodeExtensions
+/// Everything rendered through the code shell (the Windows CodeExtensions
+/// array). Split out because the control channel's `copy` verb also treats
+/// these as text-copyable.
+pub const CODE_EXTENSIONS: &[&str] = &[
     "py", "js", "ts", "jsx", "tsx", "cs", "sql", "yaml", "yml", "toml", "xml", "log", "txt",
     "json", "ps1", "sh", "bat", "cmd", "c", "cpp", "h", "java", "rb", "go", "rs", "php", "css",
     "ini", "cfg", "conf",
 ];
 
+pub const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "md", "markdown", "ipynb", "html", "htm", "pdf", "svg", "png", "jpg", "jpeg", "gif", "webp",
+    "bmp", "ico", "avif", "docx", "xlsx", "csv", "tsv", "mp4", "webm", "mp3", "wav",
+];
+
 pub fn is_supported(path: &std::path::Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
-        .map(|e| SUPPORTED_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .map(|e| {
+            let e = e.to_ascii_lowercase();
+            SUPPORTED_EXTENSIONS.contains(&e.as_str()) || CODE_EXTENSIONS.contains(&e.as_str())
+        })
         .unwrap_or(false)
 }

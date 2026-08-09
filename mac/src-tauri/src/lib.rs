@@ -1,4 +1,5 @@
 mod commands;
+mod control;
 mod menu;
 mod protocol;
 mod scanner;
@@ -265,6 +266,8 @@ pub fn run() {
             if let Some(initial) = cli.initial_file {
                 scanner::select_or_reopen(app.handle(), &initial);
             }
+            // After the first rescan, so `show` has a populated scan to resolve against
+            control::start(app.handle());
 
             // Chrome layout arrives when the page loads and calls layout_probe
             // with its real measurements; no timer needed.

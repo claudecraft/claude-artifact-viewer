@@ -1,0 +1,102 @@
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: #1E1E1E; display: flex; align-items: flex-start; }
+  main { flex: 1 1 auto; min-width: 0; }   /* min-width:0 or <pre> won't wrap in a flex row */
+
+  /* Jump index. Sticky rather than fixed so it scrolls its own overflow
+     independently while staying put beside the script. */
+  #idx {
+    position: sticky; top: 0; flex: 0 0 250px;
+    max-height: 100vh; overflow-y: auto;
+    background: #252526; border-right: 1px solid #333;
+    font: 12px system-ui, sans-serif;
+  }
+  .idxhdr { padding: 7px 14px; color: #7A7A7A; font-size: 10px; letter-spacing: .08em;
+            text-transform: uppercase; border-bottom: 1px solid #333;
+            position: sticky; top: 0; background: #252526; z-index: 2;
+            display: flex; justify-content: space-between; gap: 8px; }
+  .prefix { color: #5E6B73; text-transform: none; letter-spacing: 0;
+            font-family: Consolas, 'Cascadia Mono', monospace; }
+  #idx ol { list-style: none; margin: 0; padding: 4px 0; }
+  #idx a { display: grid; grid-template-columns: 1fr auto; align-items: baseline;
+           gap: 0 8px; padding: 5px 14px; text-decoration: none;
+           border-left: 2px solid transparent; }
+  #idx .name { grid-column: 1; }
+  #idx .line { grid-column: 2; justify-self: end; }
+  #idx a:hover { background: #313135; }
+  /* Light enough to find at a glance while scrolling — the whole point of
+     the index is answering "where am I" without stopping to read */
+  #idx a.on { background: #3A4048; border-left-color: #35B7F5; }
+  /* The enclosing object of the current step stays marked, so the index
+     answers "where am I" and not only "where can I go" */
+  #idx a.trail { border-left-color: #14506B; }
+  #idx .name { color: #D4D4D4; font-family: Consolas, 'Cascadia Mono', monospace;
+               font-size: 11.5px; overflow-wrap: anywhere; }
+  #idx a.on .name { color: #FFFFFF; }
+  #idx .line { color: #6A6A6A; font-size: 10.5px; }
+  #idx .anon .name { color: #8A8A8A; font-style: italic; }
+
+  /* Numbered steps, nested under their object */
+  #idx li.steps > ol { padding: 0 0 4px; }
+  #idx li.steps a { grid-template-columns: auto 1fr; padding: 3px 14px 3px 22px; gap: 0 6px; }
+  #idx .num { color: #35B7F5; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  #idx .steplabel { color: #9A9A9A; font-size: 11px;
+                    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #idx li.steps a.on .steplabel { color: #FFFFFF; }
+
+  /* A 250px index inside a narrow window costs more than it gives */
+  @media (max-width: 700px) { #idx { display: none; } }
+
+  /* Alternating bands are the point: a new definition is a change of
+     background, visible while scrolling fast without reading anything. */
+  .batch { background: #1E1E1E; border-top: 1px solid #303030; }
+  /* A step's anchor has to clear the batch header that stays pinned above it */
+  .step { scroll-margin-top: 34px; }
+  .step + .step, pre + .step { border-top: 1px dashed #34343A; }
+
+  /* Jumped-to target stays lit until you jump somewhere else, so it answers
+     "did I land where I meant to" as well as marking the spot. Translucent
+     so it tints whichever band it lands on; inset shadow rather than a
+     border so nothing shifts. */
+  section.batch:target, .step:target {
+    background: rgba(255, 213, 79, .13);
+    box-shadow: inset 3px 0 0 #E3B341;
+  }
+  section.batch:target > header {
+    background: #443A20; border-bottom-color: #5E5029;
+  }
+  section.batch:target > header .kind,
+  section.batch:target > header .line { color: #B49A62; }
+  .batch:nth-child(even) { background: #232327; }
+  .batch:first-child { border-top: 0; }
+  /* Sticky per batch, so a 400-line procedure stays identified all the way
+     down and the next one's header pushes the last one out. */
+  .batch > header {
+    position: sticky; top: 0; z-index: 1;
+    display: flex; align-items: baseline; gap: 10px;
+    padding: 5px 20px;
+    background: #2D2D30; border-bottom: 1px solid #3A3A3A;
+    font: 12px system-ui, sans-serif;
+  }
+  .batch .kind { color: #7A7A7A; font-size: 10px; letter-spacing: .08em; }
+  .batch .name { color: #FFFFFF; font-weight: 600; font-family: Consolas, 'Cascadia Mono', monospace; }
+  .batch .line { color: #6A6A6A; margin-left: auto; font-size: 11px; }
+  pre { margin: 0; padding: 12px 20px; font: 13px/1.5 Consolas, 'Cascadia Mono', monospace;
+        color: #d4d4d4; white-space: pre-wrap; word-break: break-all; background: none; }
+  .hljs { background: none; }
+
+  @media print {
+    body { background: #fff; display: block; }
+    #idx { display: none; }
+    .batch { background: #fff; border-top-color: #C8C8C8; }
+    .batch:nth-child(even) { background: #F6F6F8; }
+    /* Wherever you happened to be sitting isn't part of the document */
+    section.batch:target, .step:target { background: none; box-shadow: none; }
+    section.batch:target > header { background: #ECECEC; border-bottom-color: #C8C8C8; }
+    .batch > header {
+      position: static; background: #ECECEC; border-bottom-color: #C8C8C8;
+      break-after: avoid;
+    }
+    .batch .name { color: #1A1A1A; }
+    .batch .kind, .batch .line { color: #55595E; }
+    pre { color: #24292E; }
+  }

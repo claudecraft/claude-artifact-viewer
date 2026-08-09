@@ -1,0 +1,10 @@
+[package]
+name = "renderers"
+version = "0.1.0"
+description = "Pure rendering seam ported from the Windows build's Renderers.cs — no UI, no tauri"
+edition = "2021"
+
+[dependencies]
+comrak = "0.54.0"
+serde_json = "1"
+regex = "1"

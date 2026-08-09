@@ -1,0 +1,74 @@
+  :root { color-scheme: dark; }
+  body {
+    background: #1e1e1e; color: #d4d4d4;
+    font-family: "Segoe UI", -apple-system, sans-serif;
+    font-size: 15px; line-height: 1.6;
+    max-width: 860px; margin: 0 auto; padding: 28px 36px 60px;
+  }
+  h1, h2, h3, h4 { color: #ffffff; line-height: 1.3; margin-top: 1.6em; }
+  h1 { border-bottom: 1px solid #3a3a3a; padding-bottom: .3em; }
+  h2 { border-bottom: 1px solid #2e2e2e; padding-bottom: .25em; }
+  a { color: #4fc1ff; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: #2d2d30; padding: 2px 5px; border-radius: 4px; font-size: .9em;
+         font-family: Consolas, "Cascadia Code", monospace; }
+  pre { background: #252526; border: 1px solid #333; border-radius: 8px; padding: 14px 16px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  blockquote { border-left: 3px solid #0e9cdb; margin-left: 0; padding-left: 16px; color: #9a9a9a; }
+  table { border-collapse: collapse; margin: 1em 0; display: block; overflow-x: auto; }
+  th, td { border: 1px solid #3a3a3a; padding: 6px 12px; }
+  th { background: #2d2d30; }
+  tr:nth-child(even) { background: #242424; }
+  img { max-width: 100%; border-radius: 6px; }
+  hr { border: none; border-top: 1px solid #3a3a3a; margin: 2em 0; }
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-thumb { background: #3a3a3a; border-radius: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* PDF export prints through this block: light page, and pagination rules the
+     screen view doesn't need. Page margins come from the host's print settings,
+     not @page. */
+  @media print {
+    :root { color-scheme: light; }
+    body { background: #fff; color: #1a1a1a; max-width: none; margin: 0; padding: 0;
+           font-size: 10.5pt; line-height: 1.5; }
+    h1, h2, h3, h4 { color: #12395c; break-after: avoid; }
+    h1 { border-bottom-color: #c4c4c4; }
+    h2 { border-bottom-color: #dcdcdc; }
+    a { color: #14507d; }
+    blockquote { color: #40464d; border-left-color: #0e6fa0; }
+    code { background: #f1f1f1; color: #1a1a1a; }
+    pre { background: #f7f7f7; border-color: #dcdcdc; break-inside: avoid; }
+    figure, img { break-inside: avoid; }
+    hr { border-top-color: #c4c4c4; }
+    /* The screen rule is display:block for horizontal scrolling, which stops
+       tables paginating and stops header rows repeating. */
+    table { display: table; width: 100%; overflow: visible; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    th, td { border-color: #b4b4b4; }
+    th { background: #ececec; color: #1a1a1a; }
+    tr:nth-child(even) { background: #f6f6f6; }
+    /* highlight.js is loaded with a dark theme; restate the tokens as light
+       ones so code doesn't print pale-on-white. Self-contained: no second CDN
+       stylesheet to race with the print job. */
+    .hljs { background: #f7f7f7; color: #24292e; }
+    .hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section { color: #b31d28; }
+    .hljs-string, .hljs-attr, .hljs-addition, .hljs-meta-string { color: #032f62; }
+    .hljs-comment, .hljs-quote { color: #6a737d; }
+    .hljs-number, .hljs-built_in, .hljs-type, .hljs-selector-attr { color: #005cc5; }
+    .hljs-title, .hljs-name, .hljs-attribute { color: #6f42c1; }
+    /* Mermaid renders with theme:'dark'. Node boxes carry their own fills and
+       survive on a white page, but loose label text is styled for a dark
+       background and prints nearly invisible. */
+    .mermaid .messageText, .mermaid .loopText, .mermaid .loopText tspan,
+    .mermaid .labelText, .mermaid .labelText tspan,
+    .mermaid .edgeLabel text, .mermaid .edgeLabel tspan,
+    .mermaid .titleText, .mermaid .sectionTitle, .mermaid .taskText {
+      fill: #1a1a1a !important; color: #1a1a1a !important;
+    }
+    .mermaid .edgeLabel rect, .mermaid .labelBkg, .mermaid .edgeLabel .labelBkg {
+      fill: #ffffff !important; background-color: #ffffff !important; opacity: 1 !important;
+    }
+    .mermaid .messageLine0, .mermaid .messageLine1 { stroke: #555 !important; }
+  }

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Artifact Viewer</title>
+    <link rel="stylesheet" href="/src/chrome.css" />
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <header id="toolbar">
+      <button id="btn-sidebar" class="toggle" title="Toggle file list (⌘B)">&#x2630;</button>
+      <button id="btn-prev" title="Older (⌘⇧[)">&#x25C0;</button>
+      <button id="btn-next" title="Newer (⌘⇧])">&#x25B6;</button>
+      <span id="title">Waiting for artifacts…</span>
+      <span id="status"></span>
+      <span id="spacer"></span>
+      <span id="counter"></span>
+      <button id="btn-share" hidden
+              title="Share: copy this file to the team folder (right-click to move it)">&#x1F91D;</button>
+      <button id="btn-team" class="dim"
+              title="Team folder (not set) — click to choose a shared folder to watch alongside yours">&#x1F465;</button>
+      <button id="btn-folder" title="Open watched folder (right-click to change it)">&#x1F4C1;</button>
+      <button id="btn-keep"
+              title="Keep: copy this file to your keep folder (right-click to change it)">&#x1F4E5;</button>
+      <button id="btn-float" class="toggle" title="Always on top">&#x1F4CC;</button>
+    </header>
+    <div id="row2">
+      <aside id="sidebar" hidden></aside>
+      <div id="column">
+        <div id="strip-pinned" class="strip" hidden></div>
+        <div id="strip-team" class="strip" hidden></div>
+        <div id="strip-main" class="strip"></div>
+      </div>
+    </div>
+  </body>
+</html>

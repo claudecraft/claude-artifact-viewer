@@ -1,0 +1,144 @@
+use std::path::PathBuf;
+use std::sync::{Mutex, RwLock};
+
+use chrono::{DateTime, Local};
+
+/// The folders the three custom protocols serve from. `watch` and `team` can be
+/// remapped at runtime (folder change / team toggle), so they live behind a lock.
+pub struct Dirs {
+    pub watch: RwLock<PathBuf>,
+    pub team: RwLock<Option<PathBuf>>,
+    pub render: PathBuf,
+    pub lib: PathBuf,
+    pub app_data: PathBuf,
+}
+
+impl Dirs {
+    pub fn init(app_data: PathBuf, watch: PathBuf, lib_dir: PathBuf) -> std::io::Result<Self> {
+        let render = app_data.join("render");
+        std::fs::create_dir_all(&render)?;
+        std::fs::create_dir_all(&watch)?;
+
+        Ok(Self {
+            watch: RwLock::new(watch),
+            team: RwLock::new(None),
+            render,
+            lib: lib_dir,
+            app_data,
+        })
+    }
+}
+
+/// Which folder an artifact came from. Origin is an attribute of the file, not
+/// of the row it happens to sit in — a pinned team artifact keeps its badge.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Mine,
+    Team,
+}
+
+#[derive(Clone)]
+pub struct FileEntry {
+    pub path: String,
+    pub name: String,
+    pub last_write: DateTime<Local>,
+    pub origin: Origin,
+}
+
+/// Case-insensitive path equality, matching the Windows OrdinalIgnoreCase
+/// comparisons (macOS's default filesystem is case-insensitive too).
+pub fn path_eq(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+
+/// All tab/selection state, mirroring the WPF window's fields. One logical
+/// selection across the three rows; closing is non-destructive (`closed` hides
+/// a tab until its file is rewritten).
+#[derive(Default)]
+pub struct TabsState {
+    pub scanned: Vec<FileEntry>,
+    pub pinned_row: Vec<FileEntry>,
+    pub team_row: Vec<FileEntry>,
+    pub main_row: Vec<FileEntry>,
+    /// path → closedAt; paths compare case-insensitively.
+    pub closed: Vec<(String, DateTime<Local>)>,
+    /// Ordered so the pinned row keeps the order things were pinned in.
+    pub pinned_paths: Vec<String>,
+    pub selection: Option<String>,
+    pub rendered_path: Option<String>,
+    pub rendered_write: Option<DateTime<Local>>,
+    pub title: String,
+    /// The toolbar's second line: the current doc's timestamp, or a transient
+    /// message ("kept → …", errors) that stays until the next render replaces it.
+    pub status: String,
+    pub always_on_top: bool,
+}
+
+impl TabsState {
+    pub fn is_pinned(&self, path: &str) -> bool {
+        self.pinned_paths.iter().any(|p| path_eq(p, path))
+    }
+
+    pub fn closed_at(&self, path: &str) -> Option<DateTime<Local>> {
+        self.closed
+            .iter()
+            .find(|(p, _)| path_eq(p, path))
+            .map(|(_, at)| *at)
+    }
+
+    pub fn closed_remove(&mut self, path: &str) -> bool {
+        let before = self.closed.len();
+        self.closed.retain(|(p, _)| !path_eq(p, path));
+        self.closed.len() != before
+    }
+
+    pub fn closed_set(&mut self, path: String, at: DateTime<Local>) {
+        self.closed.retain(|(p, _)| !path_eq(p, &path));
+        self.closed.push((path, at));
+    }
+
+    /// Arrow-key and ◀ ▶ order: pinned row, then the main chronological row.
+    /// Team artifacts are deliberately absent.
+    pub fn nav_order(&self) -> Vec<FileEntry> {
+        self.pinned_row
+            .iter()
+            .chain(self.main_row.iter())
+            .cloned()
+            .collect()
+    }
+
+    /// Every open tab across all three rows, for "is anything showing at all".
+    pub fn all_tabs(&self) -> Vec<FileEntry> {
+        self.pinned_row
+            .iter()
+            .chain(self.main_row.iter())
+            .chain(self.team_row.iter())
+            .cloned()
+            .collect()
+    }
+
+    /// The one logically selected artifact, resolved against the open rows —
+    /// a selection whose tab was just closed resolves to None.
+    pub fn current(&self) -> Option<FileEntry> {
+        let sel = self.selection.as_deref()?;
+        self.all_tabs().into_iter().find(|f| path_eq(&f.path, sel))
+    }
+}
+
+pub struct Tabs(pub Mutex<TabsState>);
+
+pub const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "md", "markdown", "ipynb", "html", "htm", "pdf", "svg", "png", "jpg", "jpeg", "gif", "webp",
+    "bmp", "ico", "avif", "docx", "xlsx", "csv", "tsv", "mp4", "webm", "mp3", "wav",
+    // CodeExtensions
+    "py", "js", "ts", "jsx", "tsx", "cs", "sql", "yaml", "yml", "toml", "xml", "log", "txt",
+    "json", "ps1", "sh", "bat", "cmd", "c", "cpp", "h", "java", "rb", "go", "rs", "php", "css",
+    "ini", "cfg", "conf",
+];
+
+pub fn is_supported(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| SUPPORTED_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}

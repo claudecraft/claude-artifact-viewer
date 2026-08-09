@@ -1,0 +1,35 @@
+[workspace]
+members = ["crates/renderers"]
+
+[package]
+name = "artifact-viewer"
+version = "2.0.0-beta.1"
+description = "Local artifact panel for Claude Code — folder-watching viewer that renders markdown, HTML, mermaid, SQL, notebooks, PDFs and images as Claude writes them"
+authors = ["claudecraft"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "artifact_viewer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["unstable"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+mime_guess = "2.0.5"
+percent-encoding = "2.3.2"
+renderers = { path = "crates/renderers" }
+notify = "8"
+trash = "5"
+tauri-plugin-dialog = "2"
+chrono = "0.4.45"
+

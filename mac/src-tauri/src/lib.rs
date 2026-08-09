@@ -1,0 +1,276 @@
+mod commands;
+mod menu;
+mod protocol;
+mod scanner;
+mod seed;
+mod settings;
+mod show;
+mod state;
+mod watcher;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+use tauri::{
+    webview::WebviewBuilder, window::WindowBuilder, LogicalPosition, LogicalSize, Manager,
+    WebviewUrl, WindowEvent,
+};
+
+use state::{Dirs, Tabs, TabsState};
+
+/// Chrome geometry in logical px × 100 (atomic f64 stand-ins), reported by the
+/// chrome page via layout_probe: where the content area starts vertically
+/// (toolbar + visible tab strips) and horizontally (sidebar width when open).
+static CONTENT_TOP: AtomicU64 = AtomicU64::new(7600);
+static CONTENT_LEFT: AtomicU64 = AtomicU64::new(0);
+/// Titlebar height in logical px × 100, derived by layout_probe.
+static TITLEBAR: AtomicU64 = AtomicU64::new(0);
+
+fn stored(cell: &AtomicU64) -> f64 {
+    cell.load(Ordering::Relaxed) as f64 / 100.0
+}
+
+/// The chrome page reports its real viewport height plus the measured chrome
+/// extents on load, resize and every re-render. The delta between the window's
+/// inner height and the viewport height is the titlebar height — child
+/// webviews are positioned in window-frame space (measured: chrome viewport =
+/// inner − 28 on macOS), and this is the only reliable way we've found to
+/// observe that offset (outer_size == inner_size on this tauri/macOS combo).
+#[tauri::command]
+fn layout_probe(window: tauri::Window, chrome_viewport_h: f64, content_top: f64, content_left: f64) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    if let Ok(inner) = window.inner_size() {
+        let titlebar = (inner.to_logical::<f64>(scale).height - chrome_viewport_h).max(0.0);
+        TITLEBAR.store((titlebar * 100.0) as u64, Ordering::Relaxed);
+    }
+    CONTENT_TOP.store((content_top.max(0.0) * 100.0) as u64, Ordering::Relaxed);
+    CONTENT_LEFT.store((content_left.max(0.0) * 100.0) as u64, Ordering::Relaxed);
+    layout(&window);
+}
+
+fn lib_dir(app: &tauri::App) -> PathBuf {
+    // Bundled build: resources/lib beside the binary. Dev build: the repo's assets/lib.
+    let bundled = app
+        .path()
+        .resource_dir()
+        .map(|d| d.join("lib"))
+        .unwrap_or_default();
+    if bundled.join("mermaid.min.js").is_file() {
+        bundled
+    } else {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/lib")
+    }
+}
+
+/// Position the two child webviews. Idempotent; called after window
+/// realization, on focus, and on every resize.
+///
+/// Measured (2026-08-09, tauri 2.11 / wry): the second child webview's y is
+/// interpreted in window-frame space (titlebar included) while the first
+/// child's y=0 lands at the content top — so the content webview's y gets the
+/// titlebar height added. Recheck after any tauri upgrade.
+fn layout(window: &tauri::Window) {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let Ok(inner) = window.inner_size() else { return };
+    let logical = inner.to_logical::<f64>(scale);
+    let titlebar = stored(&TITLEBAR);
+    let top = stored(&CONTENT_TOP);
+    let left = stored(&CONTENT_LEFT);
+    if let Some(chrome) = window.get_webview("chrome") {
+        let _ = chrome.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = chrome.set_size(LogicalSize::new(logical.width, logical.height));
+    }
+    if let Some(content) = window.get_webview("content") {
+        let _ = content.set_position(LogicalPosition::new(left, top + titlebar));
+        let _ = content.set_size(LogicalSize::new(
+            (logical.width - left).max(0.0),
+            (logical.height - top).max(0.0),
+        ));
+    }
+}
+
+#[derive(Default)]
+struct Cli {
+    watch_override: Option<PathBuf>,
+    initial_file: Option<String>,
+    from_args: bool,
+}
+
+/// `--watch <dir>` is a per-launch override (no seeding, no watchDir persist);
+/// a bare file argument means "show me this": watch its folder and select it
+/// once scanned.
+fn parse_cli() -> Cli {
+    let mut cli = Cli::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        if a == "--watch" {
+            if let Some(d) = args.next() {
+                let p = PathBuf::from(&d);
+                let _ = std::fs::create_dir_all(&p);
+                if p.is_dir() {
+                    cli.watch_override = Some(std::fs::canonicalize(&p).unwrap_or(p));
+                    cli.from_args = true;
+                }
+            }
+        } else if !a.starts_with('-') {
+            let p = PathBuf::from(&a);
+            if p.is_file() {
+                let abs = std::fs::canonicalize(&p).unwrap_or(p);
+                if cli.watch_override.is_none() {
+                    if let Some(parent) = abs.parent() {
+                        cli.watch_override = Some(parent.to_path_buf());
+                        cli.from_args = true;
+                    }
+                }
+                cli.initial_file = Some(abs.to_string_lossy().to_string());
+            }
+        }
+    }
+    cli
+}
+
+fn resolve_watch_dir(app_data: &Path, home: &Path, cli: &Cli) -> PathBuf {
+    if let Some(w) = &cli.watch_override {
+        return w.clone();
+    }
+    if let Some(configured) =
+        settings::load_setting(app_data, "watchDir").filter(|s| !s.is_empty())
+    {
+        let p = PathBuf::from(&configured);
+        // Windows raises a folder picker for a configured-but-missing folder;
+        // here it's recreated (or fallen back from) without a startup dialog.
+        if p.is_dir() || std::fs::create_dir_all(&p).is_ok() {
+            return p;
+        }
+    }
+    let fallback = home.join("Documents/claude_artifacts");
+    settings::save_setting(app_data, "watchDir", &fallback.to_string_lossy());
+    fallback
+}
+
+/// Generated renders are per-launch scratch; drop the previous run's.
+fn clear_render_dir(render: &Path) {
+    for entry in std::fs::read_dir(render).into_iter().flatten().flatten() {
+        if entry.path().is_file() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .register_uri_scheme_protocol("artifacts", |ctx, request| {
+            let dirs = ctx.app_handle().state::<Dirs>();
+            protocol::serve(&dirs, protocol::Host::Artifacts, &request)
+        })
+        .register_uri_scheme_protocol("team", |ctx, request| {
+            let dirs = ctx.app_handle().state::<Dirs>();
+            protocol::serve(&dirs, protocol::Host::Team, &request)
+        })
+        .register_uri_scheme_protocol("render", |ctx, request| {
+            let dirs = ctx.app_handle().state::<Dirs>();
+            protocol::serve(&dirs, protocol::Host::Render, &request)
+        })
+        .invoke_handler(tauri::generate_handler![
+            layout_probe,
+            commands::select,
+            commands::close_tab,
+            commands::close_others,
+            commands::close_all,
+            commands::pin_tab,
+            commands::unpin_tab,
+            commands::step_nav,
+            commands::request_view_model,
+            commands::keep,
+            commands::pick_keep_dir,
+            commands::share_copy,
+            commands::share_move,
+            commands::team_click,
+            commands::team_context,
+            commands::open_watch_dir,
+            commands::change_watch_dir,
+            commands::trash_file,
+            commands::toggle_always_on_top,
+        ])
+        .setup(|app| {
+            let home = PathBuf::from(std::env::var("HOME").expect("HOME not set"));
+            // Contract with Claude Code: same layout as %LOCALAPPDATA%\ArtifactViewer on Windows.
+            let app_data = home.join("Library/Application Support/ArtifactViewer");
+            std::fs::create_dir_all(&app_data)?;
+
+            let cli = parse_cli();
+            let watch = resolve_watch_dir(&app_data, &home, &cli);
+            let dirs = Dirs::init(app_data.clone(), watch.clone(), lib_dir(app))?;
+            clear_render_dir(&dirs.render);
+
+            // Opt-in second watch folder; while unset nothing about the app changes.
+            if let Some(team) = settings::load_setting(&app_data, "teamDir") {
+                if !team.is_empty() && Path::new(&team).is_dir() {
+                    *dirs.team.write().unwrap() = Some(PathBuf::from(team));
+                }
+            }
+            app.manage(dirs);
+
+            app.manage(Tabs(Mutex::new(TabsState {
+                closed: settings::load_closed(&app_data),
+                pinned_paths: settings::load_pinned(&app_data),
+                title: "Waiting for artifacts…".to_string(),
+                ..Default::default()
+            })));
+
+            // Before the first rescan, so it's simply there as the newest artifact
+            seed::seed_welcome(&app_data, &watch, cli.from_args, &seed::welcome_source(app));
+
+            let window = WindowBuilder::new(app, "main")
+                .title("Artifact Viewer")
+                .inner_size(1100.0, 780.0)
+                .min_inner_size(560.0, 320.0)
+                .build()?;
+
+            let scale = window.scale_factor()?;
+            let size = window.inner_size()?.to_logical::<f64>(scale);
+
+            // Chrome spans the full window; the content webview sits on top of it,
+            // below the toolbar/tab-strip region. Bounds are managed manually on
+            // every resize (works around multiwebview auto-resize drift).
+            let _chrome = window.add_child(
+                WebviewBuilder::new("chrome", WebviewUrl::App(Default::default())),
+                LogicalPosition::new(0.0, 0.0),
+                LogicalSize::new(size.width, size.height),
+            )?;
+            let _content = window.add_child(
+                WebviewBuilder::new(
+                    "content",
+                    WebviewUrl::External("render://localhost/empty".parse().unwrap()),
+                ),
+                LogicalPosition::new(0.0, stored(&CONTENT_TOP)),
+                LogicalSize::new(size.width, size.height - stored(&CONTENT_TOP)),
+            )?;
+
+            let win = window.clone();
+            window.on_window_event(move |event| match event {
+                WindowEvent::Resized(_) | WindowEvent::Focused(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                    layout(&win);
+                }
+                _ => {}
+            });
+
+            menu::install(app)?;
+            watcher::start(app.handle());
+            scanner::rescan(app.handle(), true);
+            if let Some(initial) = cli.initial_file {
+                scanner::select_or_reopen(app.handle(), &initial);
+            }
+
+            // Chrome layout arrives when the page loads and calls layout_probe
+            // with its real measurements; no timer needed.
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

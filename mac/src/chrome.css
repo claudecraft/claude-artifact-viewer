@@ -1,0 +1,157 @@
+/* Palette lifted from the Windows MainWindow.xaml chrome. */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  font-family: -apple-system, "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+body { display: flex; flex-direction: column; }
+
+/* ---- Toolbar ---- */
+
+#toolbar {
+  flex: none;
+  height: 40px;
+  background: #2d2d30;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+}
+
+#toolbar button {
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: #d4d4d4;
+  font-size: 15px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+#toolbar button:hover { background: #3a3a3a; }
+#toolbar button:disabled { color: #5a5a5a; background: transparent; cursor: default; }
+#toolbar button.toggle { font-size: 13px; }
+#toolbar button.toggle.on { background: #0e639c; color: #fff; }
+#toolbar button.dim { opacity: 0.4; }
+
+#title {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  margin-left: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40%;
+}
+#status {
+  color: #8a8a8a;
+  font-size: 12px;
+  margin-left: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#spacer { flex: 1; }
+#counter {
+  color: #8a8a8a;
+  font-size: 12px;
+  margin-right: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Sidebar + strips ---- */
+
+#row2 { flex: 1; display: flex; min-height: 0; }
+
+#sidebar {
+  flex: none;
+  width: 230px;
+  background: #252526;
+  border-right: 1px solid #333;
+  overflow-y: auto;
+}
+
+.side-row {
+  display: flex;
+  align-items: center;
+  padding: 8px 8px 8px 14px;
+  border-left: 2px solid transparent;
+}
+.side-row:hover { background: #313135; }
+.side-row.selected { background: #3a4048; border-left-color: #35b7f5; }
+.side-text { flex: 1; min-width: 0; }
+.side-row.closed .side-text { opacity: 0.4; }
+.side-name {
+  color: #d4d4d4;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side-date { color: #7a7a7a; font-size: 10px; margin-top: 2px; }
+.side-trash {
+  visibility: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: #8a8a8a;
+  font-size: 12px;
+  padding: 2px 4px;
+  margin-left: 6px;
+  cursor: pointer;
+}
+.side-row:hover .side-trash { visibility: visible; }
+.side-trash:hover { background: #6b2b2b; color: #fff; }
+
+#column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+.strip {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#strip-pinned { background: #232323; border-bottom: 1px solid #333; }
+#strip-team { background: #26211a; border-bottom: 1px solid #4a3d28; }
+#strip-main { background: #1e1e1e; min-height: 31px; }
+
+.tab {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px 4px 12px;
+  margin-right: 2px;
+  border-bottom: 2px solid transparent;
+  color: #9a9a9a;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tab:hover { background: #2a2a2a; color: #d4d4d4; }
+.tab.selected { background: #252526; border-bottom-color: #0e9cdb; color: #fff; }
+
+/* Origin badge: present or absent, not colour-only — and it travels with the
+   tab, so a pinned team artifact keeps it in the pinned row. */
+.tab .badge { color: #e0a030; font-size: 8px; margin-right: 5px; }
+
+.tab .close {
+  visibility: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: #8a8a8a;
+  font-size: 9px;
+  padding: 1px 3px;
+  margin-left: 7px;
+  cursor: pointer;
+}
+.tab:hover .close, .tab.selected .close { visibility: visible; }
+.tab .close:hover { background: #4a4a4a; color: #fff; }

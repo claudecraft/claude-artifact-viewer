@@ -1,0 +1,13 @@
+  .nb-cell { margin: 0 0 18px; }
+  .nb-in { display: block; color: #6a9955; font: 11px Consolas, monospace; margin-bottom: 3px; }
+  .nb-out { border-left: 3px solid #3a3a3a; margin: 6px 0 0 0; padding-left: 12px; }
+  .nb-out pre { background: #1b1b1b; border-color: #2a2a2a; margin: 4px 0; }
+  .nb-err pre { background: #3a1d1d; border-color: #6b2b2b; color: #ffb3b3; }
+  .nb-out img { max-width: 100%; background: #fff; border-radius: 4px; padding: 4px; }
+  @media print {
+    .nb-cell { break-inside: avoid; }
+    .nb-in { color: #487a3a; }
+    .nb-out { border-left-color: #c8c8c8; }
+    .nb-out pre { background: #f7f7f7; border-color: #dcdcdc; }
+    .nb-err pre { background: #fdf0f0; border-color: #e0b4b4; color: #7a1d1d; }
+  }

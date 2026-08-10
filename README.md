@@ -119,12 +119,18 @@ table to terminal scrollback.
 
 ### Requirements
 
-Windows 10 or 11, plus the Microsoft Edge **WebView2 runtime** — preinstalled on
-Windows 11 and most Windows 10 machines. If it's missing, the app says so on
-launch and offers the download page rather than failing silently. Nothing is
-written outside your own user folder: settings live in
+**Windows:** Windows 10 or 11, plus the Microsoft Edge **WebView2 runtime** —
+preinstalled on Windows 11 and most Windows 10 machines. If it's missing, the
+app says so on launch and offers the download page rather than failing
+silently. Nothing is written outside your own user folder: settings live in
 `%LOCALAPPDATA%\ArtifactViewer\`, and deleting that folder plus the exe removes
 every trace. No registry keys, no installer, no services.
+
+**macOS** (beta): macOS 11 or later, Apple Silicon or Intel. Download the
+`.dmg` from the [latest v2 release](https://github.com/claudecraft/claude-artifact-viewer/releases),
+drag to Applications — it's signed and notarized, so there's nothing to click
+through. Settings and state live in `~/Library/Application Support/ArtifactViewer/`;
+removing that folder and the app removes every trace.
 
 ### What touches the network
 

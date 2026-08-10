@@ -20,7 +20,9 @@ version = tag.lstrip("v")
 
 (targz,) = glob.glob(f"{bundle_dir}/*.app.tar.gz")
 sig = pathlib.Path(targz + ".sig").read_text().strip()
-url = f"https://github.com/{REPO}/releases/download/{tag}/{pathlib.Path(targz).name}"
+# GitHub replaces spaces in uploaded asset names with dots.
+asset_name = pathlib.Path(targz).name.replace(" ", ".")
+url = f"https://github.com/{REPO}/releases/download/{tag}/{asset_name}"
 
 entry = {"signature": sig, "url": url}
 manifest = {

@@ -4,16 +4,21 @@
 [![Downloads](https://img.shields.io/github/downloads/claudecraft/claude-artifact-viewer/total)](https://github.com/claudecraft/claude-artifact-viewer/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**Local artifacts for Claude Code on Windows.** A small WPF + WebView2 app that
+**Local artifacts for Claude Code, on Windows and macOS.** A small app that
 watches a folder and instantly renders any file dropped into it — so Claude
 Code gets the "artifact panel" experience from the Claude desktop app.
+(Windows: WPF + WebView2. macOS: Tauri + WebKit. Same folders, same behavior.)
 
-### ⬇ [Download ArtifactViewer.exe](https://github.com/claudecraft/claude-artifact-viewer/releases/latest/download/ArtifactViewer.exe)
+### ⬇ [Download ArtifactViewer.exe](https://github.com/claudecraft/claude-artifact-viewer/releases/latest/download/ArtifactViewer.exe) (Windows) · [Download the .dmg](https://github.com/claudecraft/claude-artifact-viewer/releases) (macOS beta)
 
-One file, ~63 MB, run it. The size is the bundled .NET runtime — there is nothing
-to install, unzip, or configure. Windows shows *"Windows protected your PC"* on
-first run because the file isn't code-signed: **More info → Run anyway**
-([why](#is-it-safe)). Prefer to build it yourself? [Jump to the source](#build-from-source).
+**Windows:** one file, ~63 MB, run it. The size is the bundled .NET runtime —
+there is nothing to install, unzip, or configure. Windows shows *"Windows
+protected your PC"* on first run because the file isn't code-signed:
+**More info → Run anyway** ([why](#is-it-safe)). Prefer to build it yourself?
+[Jump to the source](#build-from-source).
+
+**macOS:** grab the `.dmg` from the newest `v2.x` release, drag to
+Applications. 14 MB, signed and notarized — no warnings to click through.
 
 ![Artifact Viewer screenshot](docs/screenshot.png)
 

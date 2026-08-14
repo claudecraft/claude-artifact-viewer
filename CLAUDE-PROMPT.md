@@ -92,6 +92,15 @@ ok/error, detail). Commands:
   range on code/log artifacts (`scroll-to 355-367`), or the first text match
   anywhere in the render. Whatever it lands on gets a briefly flashed highlight.
   Use with "look at section X" / "focus on Y".
+- `find <text>` — search every artifact in the folder for a phrase, and leave the
+  results in the viewer's sidebar where I can see them. Returns the matching files
+  with the line number of the first hit in each. Use it **before** guessing at a
+  filename whenever I refer to something by what it said rather than what it was
+  called — "that comparison table", "the report where we worked out the caching
+  numbers", "what did we decide about the schema". Follow up with `show <file>`
+  once you've picked one; the sidebar keeps the results so I can see what else
+  matched. Searches file contents, not just names, and skips images, PDFs, Office
+  files and media, which have no text to search.
 - `pdf [pdf-path]` — export the currently rendered artifact to PDF, defaulting
   to the same name beside the source. Use when I ask for a PDF, or for something
   to send/share. Prints the live render through a print stylesheet (light page,

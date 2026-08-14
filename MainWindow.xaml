@@ -271,7 +271,87 @@
 
             <Border x:Name="Sidebar" Grid.Column="0" Background="#252526" Width="230"
                     Visibility="Collapsed" BorderBrush="#333" BorderThickness="0,0,1,0">
-                <ListBox x:Name="SideList" Background="Transparent" BorderThickness="0"
+              <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>   <!-- search box -->
+                    <RowDefinition Height="Auto"/>   <!-- result summary -->
+                    <RowDefinition Height="*"/>      <!-- file list -->
+                </Grid.RowDefinitions>
+
+                <!-- One box, two jobs: it narrows the list by filename on every
+                     keystroke, and after a pause it also searches inside the files.
+                     Two separate controls would make the user decide up front which
+                     one they meant, and the honest answer is usually "whichever
+                     finds it". -->
+                <Grid Grid.Row="0" Margin="8,8,8,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0" Grid.ColumnSpan="2" Background="#1C1C1C"
+                            BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="3"/>
+                    <TextBox x:Name="SearchBox" Grid.Column="0" Background="Transparent"
+                             Foreground="#D4D4D4" CaretBrush="#D4D4D4" BorderThickness="0"
+                             FontSize="12" Padding="7,5" VerticalContentAlignment="Center"
+                             TextChanged="SearchBox_TextChanged"
+                             PreviewKeyDown="SearchBox_PreviewKeyDown"/>
+                    <TextBlock Grid.Column="0" Text="Filter or search…" Foreground="#6A6A6A"
+                               FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"
+                               IsHitTestVisible="False">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button x:Name="BtnSearchClear" Grid.Column="1" Content="&#x2715;" FontSize="10"
+                            Padding="6,2" Margin="0,0,3,0" VerticalAlignment="Center" Cursor="Hand"
+                            Click="SearchClear_Click" ToolTip="Clear (Esc)">
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Foreground" Value="#8A8A8A"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="bg" Background="{TemplateBinding Background}"
+                                                    CornerRadius="3" Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bg" Property="Background" Value="#4A4A4A"/>
+                                                    <Setter Property="Foreground" Value="White"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                                <Style.Triggers>
+                                    <!-- Present only when there's something to clear -->
+                                    <DataTrigger Binding="{Binding Text.Length, ElementName=SearchBox}" Value="0">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </Grid>
+
+                <!-- Says what the list is currently showing, and — while a content
+                     search is running or has been skipped — why it isn't showing more -->
+                <TextBlock x:Name="TxtSearchStatus" Grid.Row="1" Foreground="#7A7A7A" FontSize="10"
+                           Margin="10,0,8,6" TextTrimming="CharacterEllipsis"
+                           Visibility="Collapsed" Text=""/>
+
+                <ListBox x:Name="SideList" Grid.Row="2" Background="Transparent" BorderThickness="0"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          SelectionChanged="SideList_SelectionChanged">
                     <ListBox.ItemContainerStyle>
@@ -321,6 +401,36 @@
                                                TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding Entry.LastWrite, StringFormat='MMM d, h:mm:ss tt'}"
                                                Foreground="#7A7A7A" FontSize="10" Margin="0,2,0,0"/>
+                                    <!-- The matching line, when this row is a content hit. The
+                                         same amber the in-document flash uses, so a search
+                                         result and the thing it lands you on read as one act. -->
+                                    <TextBlock Text="{Binding Snippet}" Foreground="#C9A227" FontSize="10"
+                                               Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                               FontFamily="Consolas, Cascadia Mono, monospace">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Snippet}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding HitLabel}" Foreground="#6A6A6A" FontSize="9"
+                                               Margin="0,2,0,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HitLabel}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                 </StackPanel>
                                 <Button Grid.Column="1" Click="SideTrash_Click" Content="&#x1F5D1;"
                                         FontSize="12" Padding="4,2" Margin="6,0,0,0"
@@ -360,6 +470,7 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+              </Grid>
             </Border>
 
             <!-- The document and its own chrome. The tab strips belong here rather

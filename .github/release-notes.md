@@ -1,18 +1,45 @@
-## New in 1.6.0
+## New in 1.7.0
 
-**The app updates itself now.** The new-version banner has an **Update now**
-button: it downloads the release, verifies it against the published SHA-256,
-swaps the exe in place and restarts. Settings, tabs and taskbar pins all
-survive — the file's path never changes — and because the app fetches the
-download itself, there's no SmartScreen warning. If the download doesn't
-verify or the swap can't work (say the exe sits somewhere unwritable), it
-falls back to the manual route below. The update *check* now runs at each
-launch instead of daily; it still sends nothing but a User-Agent, and
-`"checkForUpdates": "false"` in `settings.json` still turns it off.
+**Search the whole folder.** The sidebar has a box at the top now. It narrows
+the file list by name as you type, and after a short pause it also looks *inside*
+every artifact. Rows that matched on content show you the line that matched, and
+clicking one opens the artifact scrolled to that line — so finding it and being
+shown it are one action rather than two. `Ctrl+F` from anywhere in the app, `Esc`
+clears. Files whose *name* matches come first, then the ones that only matched
+inside.
 
-One catch, just this once: the version you're *running* needs the button, so
-updating **to** 1.6.0 is still the manual replace described below. From the
-next release on, it's one click.
+**`F3` walks the rest.** Every occurrence in the open artifact is highlighted,
+the current one solid, and the title bar counts your place: `match 2 of 3 · file
+4 of 6`. Run off the end of a file and it opens the next artifact containing the
+phrase, wrapping at the end. `Shift+F3` goes back; `Enter` and `Shift+Enter` do
+the same without leaving the search box.
+
+It greps on demand rather than keeping an index — nothing to rebuild, nothing to
+go stale, and a folder of a few hundred artifacts searches faster than you can
+notice.
+
+**Claude can search too.** A new `find <text>` control-channel command returns
+the matching files and line numbers *and* leaves the results in your sidebar. Ask
+for "the report where we worked out the caching numbers" and you get to see what
+it found, not just what it decided to tell you about.
+
+**Markdown documents get an outline** — every heading in a sticky column beside
+the page, nested by level, with the section you're reading kept lit as you
+scroll. The same shape the SQL view has had since 1.3.0. Shows from three
+headings up; hidden on a narrow window and in PDF exports.
+
+**Sync litter no longer gets tabs.** Dropbox conflicted copies, Syncthing's
+`.sync-conflict-` files and Word's `~$` lock files are skipped before anything
+else sees them. Add your own patterns with `"ignore": "*.bak; draft-*"` in
+`settings.json`.
+
+**Show in Explorer**, on the tab right-click menu.
+
+**Fixed:** the control channel could occasionally drop a command without a
+trace — the viewer read `command.txt` before its writer had finished filling it.
+
+**And there's a [CHANGELOG](../../blob/main/CHANGELOG.md) now** — so a release
+can tell you what's in it instead of just telling you one exists.
 
 ## Download
 

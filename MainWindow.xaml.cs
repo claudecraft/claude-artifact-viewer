@@ -21,7 +21,20 @@ public enum ArtifactOrigin { Mine, Team }
 public record FileEntry(string Path, string Name, DateTime LastWrite,
                         ArtifactOrigin Origin = ArtifactOrigin.Mine);
 
-public record SidebarItem(FileEntry Entry, bool IsClosed);
+/// <summary>
+/// A sidebar row. The search fields are null on an ordinary row and populated when
+/// the row is there because the query was found *inside* the file — one shape for
+/// both, so the list doesn't have to be rebuilt into a different control to show
+/// results.
+/// </summary>
+public record SidebarItem(FileEntry Entry, bool IsClosed,
+                          string? Snippet = null, int Line = 0, int Hits = 0)
+{
+    /// <summary>Where the first match is, and whether there are more. Null when this row isn't a hit.</summary>
+    public string? HitLabel => Snippet is null
+        ? null
+        : Hits > 1 ? $"line {Line} · {Hits} matches" : $"line {Line}";
+}
 
 public partial class MainWindow : Window
 {
@@ -46,6 +59,11 @@ public partial class MainWindow : Window
     {
         ".md", ".markdown", ".csv", ".tsv", ".html", ".htm", ".svg", ".ipynb"
     }.Concat(CodeExtensions).ToArray();
+
+    // Artifacts whose bytes are worth grepping. The same set as the copy-as-text one
+    // by construction, not coincidence: "does this hold source text a person wrote,
+    // and might remember a phrase from" is the same question both times.
+    private static readonly string[] SearchableExtensions = TextCopyExtensions;
 
     private static readonly string[] ImageCopyExtensions =
     {
@@ -86,6 +104,22 @@ public partial class MainWindow : Window
     private DispatcherTimer? _debounce;
     private readonly Dictionary<string, DateTime> _closed = new(StringComparer.OrdinalIgnoreCase);
     private string _closedStatePath = "";
+
+    // Filename patterns kept out of the scan entirely — so litter gets no tab, no
+    // sidebar row, and isn't searched. Built once at startup from settings.json.
+    private IgnoreList _ignore = IgnoreList.Empty;
+
+    // ---------- Sidebar filter / folder search ----------
+    // One query string drives both: the filename filter applies instantly on every
+    // keystroke, and the content search follows behind on a debounce because it has
+    // to read files. Results are held here rather than in the ObservableCollection,
+    // so a rescan (Claude writing a file mid-search) rebuilds the list without
+    // throwing away what was found.
+    private string _query = "";
+    private List<SearchHit> _hits = new();
+    private CancellationTokenSource? _searchCts;
+    private DispatcherTimer? _searchDebounce;
+    private bool _searchRunning;
 
     private string ResolveWatchDir(string[] args)
     {
@@ -331,6 +365,13 @@ public partial class MainWindow : Window
 
         _pinnedStatePath = System.IO.Path.Combine(appDataDir, "pinned-tabs.json");
         LoadPinned();
+
+        // Before the first scan, or the litter it exists to hide gets a tab on the
+        // way past. "ignoreDefaults": "false" drops the built-in patterns and keeps
+        // only your own, for a folder where one of them is a real filename.
+        _ignore = IgnoreList.Build(
+            LoadSetting("ignore"),
+            !string.Equals(LoadSetting("ignoreDefaults"), "false", StringComparison.OrdinalIgnoreCase));
 
         ExtractVendoredLibs();
 
@@ -731,9 +772,13 @@ public partial class MainWindow : Window
         _debounce.Start();
     }
 
-    private static List<FileEntry> ScanFolder(string dir, ArtifactOrigin origin) =>
+    private static List<FileEntry> ScanFolder(string dir, ArtifactOrigin origin, IgnoreList ignore) =>
         Directory.EnumerateFiles(dir)
             .Where(f => SupportedExtensions.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant()))
+            // Filtered here rather than at display time so an ignored file is absent
+            // from everything downstream — no tab, no sidebar row, not searched, and
+            // no closed/pinned state accruing against a name that will never show.
+            .Where(f => !ignore.Ignores(System.IO.Path.GetFileName(f)))
             .Select(f => new FileInfo(f))
             .OrderBy(fi => fi.LastWriteTime)
             .Select(fi => new FileEntry(fi.FullName, fi.Name, fi.LastWriteTime, origin))
@@ -741,12 +786,12 @@ public partial class MainWindow : Window
 
     private void Rescan(bool selectLatest)
     {
-        var scanned = ScanFolder(_watchDir, ArtifactOrigin.Mine);
+        var scanned = ScanFolder(_watchDir, ArtifactOrigin.Mine, _ignore);
         // A shared folder can be offline, syncing, or gone; it must never take the
         // main folder down with it, so it's scanned defensively and separately.
         if (_teamDir is not null)
         {
-            try { scanned = scanned.Concat(ScanFolder(_teamDir, ArtifactOrigin.Team)).ToList(); }
+            try { scanned = scanned.Concat(ScanFolder(_teamDir, ArtifactOrigin.Team, _ignore)).ToList(); }
             catch (Exception) { /* unreachable share: contributes nothing this pass */ }
         }
         scanned = scanned.OrderBy(f => f.LastWrite).ToList();
@@ -814,6 +859,7 @@ public partial class MainWindow : Window
         PinnedStrip.Visibility = _pinnedFiles.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         TeamStrip.Visibility = _teamFiles.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         RebuildSidebar();
+        RefreshSearchAfterRescan();
 
         // Counts every row: everything open could be pinned or shared, leaving _files empty
         var order = NavOrder;
@@ -886,7 +932,7 @@ public partial class MainWindow : Window
 
     // ---------- Control channel (Claude Code drives the viewer via command.txt) ----------
     // Write "capture [png-path]" | "show <file>" | "scroll-to <heading|#id|line[-line]|text>" |
-    // "pdf [pdf-path]" | "copy [file]" | "focus [file]" to
+    // "find <text>" | "pdf [pdf-path]" | "copy [file]" | "share [--move] [file]" | "focus [file]" to
     // %LOCALAPPDATA%\ArtifactViewer\command.txt; the outcome lands in command-result.txt.
 
     private void StartCommandWatcher()
@@ -926,7 +972,7 @@ public partial class MainWindow : Window
             // completes — by which point the finally below has cleared the latch.
             for (var n = 0; n < MaxCommandsPerBatch && File.Exists(cmdFile); n++)
             {
-                var text = (await ReadTextWithRetry(cmdFile))?.Trim();
+                var text = await ReadCommandWithRetry(cmdFile);
                 try { File.Delete(cmdFile); } catch (Exception) { /* re-processing is harmless */ }
                 if (string.IsNullOrEmpty(text)) continue;
 
@@ -945,9 +991,10 @@ public partial class MainWindow : Window
                         "pdf" => await CmdPdf(arg),
                         "copy" => CmdCopy(arg),
                         "share" => CmdShare(arg),
+                        "find" => await CmdFind(arg),
                         "focus" => CmdFocus(arg),
                         _ => throw new InvalidOperationException(
-                            $"unknown command '{verb}' (capture | show | scroll-to | pdf | copy | share | focus)")
+                            $"unknown command '{verb}' (capture | show | scroll-to | find | pdf | copy | share | focus)")
                     };
                 }
                 catch (Exception ex)
@@ -966,6 +1013,35 @@ public partial class MainWindow : Window
             }
         }
         finally { _processingCommand = false; }
+    }
+
+    /// <summary>
+    /// Reads the command file, tolerating the moment between a file existing and its
+    /// contents arriving.
+    /// <para>
+    /// The watcher fires on Created as soon as the name appears, and the file is
+    /// opened with FileShare.ReadWrite — so a writer that has created but not yet
+    /// flushed produces a perfectly successful read of an empty string. Treating that
+    /// as "no command" deleted the file and dropped the command silently, which under
+    /// the documented write-wait-read contract is indistinguishable from a hang: no
+    /// result file ever appears and the caller has no way to tell whether the viewer
+    /// is busy or simply ignored it. Intermittent, timing-dependent, and invisible —
+    /// which is why it survived this long.
+    /// </para>
+    /// <see cref="ReadTextWithRetry"/> can't own this rule: it also reads artifacts,
+    /// where an empty file is a legitimate answer rather than a race.
+    /// </summary>
+    private static async Task<string?> ReadCommandWithRetry(string path)
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var text = (await ReadTextWithRetry(path))?.Trim();
+            if (!string.IsNullOrEmpty(text)) return text;
+            // Genuinely gone (someone else's batch took it) — nothing to wait for
+            if (!File.Exists(path)) return null;
+            await Task.Delay(60);
+        }
+        return null;   // existed for ~300ms and stayed empty: not a command
     }
 
     private async Task<string> CmdCapture(string arg)
@@ -1065,6 +1141,65 @@ public partial class MainWindow : Window
         return $"{detail}: {path}";
     }
 
+    /// <summary>
+    /// "find &lt;text&gt;" — greps every searchable artifact and leaves the results in
+    /// the sidebar. Two audiences at once: the caller gets the list back so it can
+    /// pick one and `show` it, and the user sees on screen what was found and the
+    /// query that found it, instead of only being told about it afterwards.
+    /// </summary>
+    private async Task<string> CmdFind(string arg)
+    {
+        if (string.IsNullOrEmpty(arg))
+            throw new InvalidOperationException("find needs some text to look for");
+
+        // Driving the real box rather than searching around it: one code path, and
+        // what's on screen always explains itself.
+        FocusSearch(takeFocus: false);
+        SearchBox.Text = arg;                 // raises TextChanged → filter now, search debounced
+        SearchBox.CaretIndex = arg.Length;
+
+        if (arg.Length >= Search.MinQueryLength)
+        {
+            // The caller is already blocked waiting for the result file; making it
+            // also wait out a debounce meant for a human's typing would be silly.
+            _searchDebounce?.Stop();
+            await RunSearchAsync(arg);
+        }
+
+        if (_allFiles.Count == 0)
+            return arg.Length < Search.MinQueryLength
+                ? $"no filename contains '{arg}' (under {Search.MinQueryLength} characters, so file contents weren't searched)"
+                : $"nothing matching '{arg}'";
+
+        // Your folder and the team folder can each hold a file of the same name, and a
+        // bare name is what `show` resolves — so a colliding one is reported by full
+        // path instead. Otherwise the caller picks one and opens the other.
+        var ambiguous = _allFiles
+            .GroupBy(r => r.Entry.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        string Label(SidebarItem r)
+        {
+            var id = ambiguous.Contains(r.Entry.Name) ? r.Entry.Path : r.Entry.Name;
+            return r.Snippet is null ? id : $"{id}:{r.Line}";
+        }
+
+        const int MaxListed = 25;
+        var listed = _allFiles.Take(MaxListed).Select(Label);
+        var more = _allFiles.Count > MaxListed ? $", +{_allFiles.Count - MaxListed} more" : "";
+
+        // "0 matches inside" reads as "searched and found none" — which is wrong when
+        // the query was too short to search with, and an assistant relaying that to
+        // the user would be reporting a fact the viewer never established.
+        var scope = arg.Length < Search.MinQueryLength
+            ? $"matched by name only (under {Search.MinQueryLength} characters, so file contents weren't searched)"
+            : $"{_hits.Sum(h => h.Count)} match{(_hits.Sum(h => h.Count) == 1 ? "" : "es")} inside";
+
+        return $"{_allFiles.Count} file{(_allFiles.Count == 1 ? "" : "s")}, {scope}: {string.Join(", ", listed)}{more}";
+    }
+
     private string CmdShow(string arg)
     {
         if (string.IsNullOrEmpty(arg)) throw new InvalidOperationException("show needs a file name");
@@ -1088,6 +1223,57 @@ public partial class MainWindow : Window
         SelectEntry(entry.Path);
         return entry.Path;
     }
+
+    /// <summary>
+    /// Page-side text helpers, shared by <c>scroll-to</c> and find-next. Flattens the
+    /// rendered text into one string while remembering which node covers which span,
+    /// and turns an offset span back into a DOM Range.
+    ///
+    /// One copy on purpose: two walkers that agree today and drift later is the bug
+    /// nobody finds, because both features keep working — they just stop landing on
+    /// the same place.
+    /// </summary>
+    private const string TextMapJs = """
+// Block boundaries become synthetic newlines so text can't false-match across
+// blocks, and "the line containing the match" means the block.
+const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DETAILS|DIV|DL|DT|FIGCAPTION|FIGURE|FOOTER|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|SUMMARY|TABLE|TD|TH|TR|UL)$/;
+const mapText = root => {
+  const t = { nodes: [], full: '' };
+  const walk = node => {
+    for (const c of node.childNodes) {
+      if (c.nodeType === Node.TEXT_NODE) {
+        t.nodes.push({ n: c, start: t.full.length });
+        t.full += c.nodeValue;
+      // #idx is the SQL jump index and the markdown outline — navigation chrome
+      // that repeats every heading in the document. Walking it would make the
+      // first hit for any heading phrase land in the sidebar rather than the
+      // text, and would double the match count for anything named in a heading.
+      } else if (c.nodeType === Node.ELEMENT_NODE && c.id !== 'idx' &&
+                 !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(c.tagName)) {
+        walk(c);
+        if (BLOCK.test(c.tagName) && !t.full.endsWith('\n')) t.full += '\n';
+      }
+    }
+  };
+  walk(root);
+  return t;
+};
+const rangeFor = (t, s, e) => {
+  const r = document.createRange();
+  let startSet = false;
+  for (const { n, start } of t.nodes) {
+    const end = start + n.nodeValue.length;
+    if (!startSet) {
+      if (end <= s) continue;
+      r.setStart(n, Math.max(0, s - start));
+      startSet = true;
+    }
+    if (start >= e) break;
+    r.setEnd(n, Math.min(n.nodeValue.length, Math.max(0, e - start)));
+  }
+  return startSet ? r : null;
+};
+""";
 
     private async Task<string> CmdScrollTo(string arg)
     {
@@ -1139,42 +1325,8 @@ public partial class MainWindow : Window
                 return kind;
               }
 
-              // Flatten rendered text, remembering which node covers which span.
-              // Block boundaries become synthetic newlines so text can't false-match
-              // across blocks and "the line containing the match" means the block.
-              const BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DETAILS|DIV|DL|DT|FIGCAPTION|FIGURE|FOOTER|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|SUMMARY|TABLE|TD|TH|TR|UL)$/;
-              const mapText = root => {
-                const t = { nodes: [], full: '' };
-                const walk = node => {
-                  for (const c of node.childNodes) {
-                    if (c.nodeType === Node.TEXT_NODE) {
-                      t.nodes.push({ n: c, start: t.full.length });
-                      t.full += c.nodeValue;
-                    } else if (c.nodeType === Node.ELEMENT_NODE && !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(c.tagName)) {
-                      walk(c);
-                      if (BLOCK.test(c.tagName) && !t.full.endsWith('\n')) t.full += '\n';
-                    }
-                  }
-                };
-                walk(root);
-                return t;
-              };
-
-              const rangeFor = (t, s, e) => {
-                const r = document.createRange();
-                let startSet = false;
-                for (const { n, start } of t.nodes) {
-                  const end = start + n.nodeValue.length;
-                  if (!startSet) {
-                    if (end <= s) continue;
-                    r.setStart(n, Math.max(0, s - start));
-                    startSet = true;
-                  }
-                  if (start >= e) break;
-                  r.setEnd(n, Math.min(n.nodeValue.length, Math.max(0, e - start)));
-                }
-                return startSet ? r : null;
-              };
+              // Flatten rendered text, remembering which node covers which span
+              {{TextMapJs}}
               const goTo = r => {
                 // Not scrollIntoView: the range's parent element can be the whole
                 // <code> block, which would scroll to the top of the file.
@@ -1663,12 +1815,473 @@ public partial class MainWindow : Window
         _syncingSelection = true;
         var selectedPath = (TabStrip.SelectedItem as FileEntry)?.Path;
         _allFiles.Clear();
-        foreach (var f in _scanned)
-            _allFiles.Add(new SidebarItem(f, _closed.ContainsKey(f.Path)));
+        foreach (var item in VisibleSidebarItems()) _allFiles.Add(item);
         if (selectedPath is not null)
             SideList.SelectedItem = _allFiles.FirstOrDefault(s => s.Entry.Path == selectedPath);
         _syncingSelection = false;
         WriteTabsState();
+    }
+
+    /// <summary>
+    /// The sidebar's rows for the current query — every artifact when there isn't
+    /// one. Name matches lead, then files that only matched on their contents:
+    /// remembering the name is a stronger signal than remembering a phrase, and
+    /// when you have both you want the named one first. Within each group the list
+    /// stays chronological, because that is what the sidebar *is*.
+    /// </summary>
+    private IEnumerable<SidebarItem> VisibleSidebarItems()
+    {
+        if (_query.Length == 0)
+            return _scanned.Select(f => new SidebarItem(f, _closed.ContainsKey(f.Path)));
+
+        var hits = new Dictionary<string, SearchHit>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hit in _hits) hits[hit.Path] = hit;
+
+        SidebarItem? Row(FileEntry f)
+        {
+            var named = f.Name.Contains(_query, StringComparison.OrdinalIgnoreCase);
+            var inside = hits.TryGetValue(f.Path, out var hit);
+            if (!named && !inside) return null;
+            var closed = _closed.ContainsKey(f.Path);
+            // A named match that also matched inside still shows its snippet — the
+            // extra line costs nothing and answers "is this the one?" without a click.
+            return inside
+                ? new SidebarItem(f, closed, hit!.Snippet, hit.Line, hit.Count)
+                : new SidebarItem(f, closed);
+        }
+
+        var rows = _scanned.Select(Row).Where(r => r is not null).Select(r => r!).ToList();
+        return rows.Where(r => r.Entry.Name.Contains(_query, StringComparison.OrdinalIgnoreCase))
+            .Concat(rows.Where(r => !r.Entry.Name.Contains(_query, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // ---------- Sidebar filter / folder search ----------
+    // The filename half is instant and free. The content half reads files, so it
+    // waits for a pause in typing, runs off the UI thread, and is abandoned the
+    // moment the next keystroke arrives.
+
+    private const int SearchDebounceMs = 300;
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var query = SearchBox.Text.Trim();
+        if (string.Equals(query, _query, StringComparison.Ordinal)) return;
+        _query = query;
+
+        // Whatever the last query found is wrong for this one, and showing stale
+        // hits under a changed query is worse than showing none.
+        _searchCts?.Cancel();
+        _hits = new List<SearchHit>();
+        _searchRunning = false;
+        _searchDebounce?.Stop();
+
+        RebuildSidebar();
+        UpdateSearchStatus();
+
+        // An emptied box shouldn't leave the open document still marked up
+        if (_query.Length == 0) _ = ClearFindHighlights();
+
+        if (_query.Length < Search.MinQueryLength) return;
+        QueueSearch();
+    }
+
+    /// <summary>Starts (or restarts) the debounce that runs the content search.</summary>
+    private void QueueSearch()
+    {
+        if (_searchDebounce is null)
+        {
+            _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(SearchDebounceMs) };
+            // Reads _query at fire time rather than capturing, so the timer is built
+            // once and always searches for whatever is in the box now.
+            _searchDebounce.Tick += (_, _) => { _searchDebounce!.Stop(); _ = RunSearchAsync(_query); };
+        }
+        _searchDebounce.Stop();
+        _searchDebounce.Start();
+    }
+
+    /// <summary>
+    /// Re-runs the active search after the folder changed underneath it. Without
+    /// this, an artifact written while a search is on screen appears in the list as
+    /// a filename match only — never searched, no snippet — and the count under the
+    /// box describes the previous contents of the folder. Which is exactly the case
+    /// this app is built around: Claude writing files while you are looking.
+    /// </summary>
+    private void RefreshSearchAfterRescan()
+    {
+        if (_query.Length == 0) return;
+
+        if (_query.Length >= Search.MinQueryLength)
+        {
+            // Debounced rather than immediate: a rescan is already the tail of a burst
+            // of file events, and re-grepping the folder per event would be wasteful.
+            // The previous hits stay on screen meanwhile, marked as being re-checked —
+            // stale-but-labelled beats a list that empties and refills under the cursor.
+            _searchRunning = true;
+            QueueSearch();
+        }
+        UpdateSearchStatus();
+    }
+
+    /// <summary>
+    /// Greps every searchable artifact for <paramref name="query"/> off the UI thread.
+    /// Results are discarded unless they're still the answer to what's in the box —
+    /// a slow search that finishes after the user has typed on has nothing to say.
+    /// </summary>
+    private async Task RunSearchAsync(string query)
+    {
+        if (query.Length < Search.MinQueryLength) return;
+
+        // Cancelled but not disposed: a worker thread is still holding the old token,
+        // and disposing under it turns a cancellation into an ObjectDisposedException.
+        // These carry no timer or registration, so letting the GC take them is fine.
+        _searchCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        var ct = cts.Token;
+
+        var candidates = _scanned
+            .Where(f => SearchableExtensions.Contains(System.IO.Path.GetExtension(f.Path).ToLowerInvariant()))
+            .Select(f => f.Path)
+            .ToList();
+
+        _searchRunning = true;
+        UpdateSearchStatus();
+
+        List<SearchHit> found;
+        try
+        {
+            found = await Task.Run(() =>
+            {
+                var results = new List<SearchHit>();
+                foreach (var path in candidates)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (Search.InFile(path, query, ct) is { } hit) results.Add(hit);
+                }
+                return results;
+            }, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            // A newer search owns the box now, and it will set the status itself
+            return;
+        }
+
+        // The box moved on while this ran — say nothing rather than contradict it
+        if (!string.Equals(query, _query, StringComparison.Ordinal)) return;
+
+        _hits = found;
+        _searchRunning = false;
+        RebuildSidebar();
+        UpdateSearchStatus();
+    }
+
+    /// <summary>
+    /// The line under the box. It exists for the empty result: without it, a query
+    /// that matched nothing and a query still being searched look identical.
+    /// </summary>
+    private void UpdateSearchStatus()
+    {
+        if (_query.Length == 0)
+        {
+            TxtSearchStatus.Visibility = Visibility.Collapsed;
+            return;
+        }
+        TxtSearchStatus.Visibility = Visibility.Visible;
+
+        var shown = _allFiles.Count;
+        var files = shown == 1 ? "file" : "files";
+
+        if (_query.Length < Search.MinQueryLength)
+        {
+            TxtSearchStatus.Text = shown == 0
+                ? $"no filename match · {Search.MinQueryLength} letters to search inside"
+                : $"{shown} {files} by name · {Search.MinQueryLength} letters to search inside";
+            return;
+        }
+
+        if (_searchRunning)
+        {
+            TxtSearchStatus.Text = $"{shown} by name · looking inside files…";
+            return;
+        }
+
+        if (shown == 0)
+        {
+            TxtSearchStatus.Text = "nothing found";
+            return;
+        }
+
+        var inside = _hits.Sum(h => h.Count);
+        TxtSearchStatus.Text = inside == 0
+            ? $"{shown} {files} by name"
+            : $"{shown} {files} · {inside} match{(inside == 1 ? "" : "es")} inside";
+    }
+
+    private void SearchClear_Click(object sender, RoutedEventArgs e) => ClearSearch();
+
+    private void ClearSearch()
+    {
+        SearchBox.Clear();          // raises TextChanged, which does the rest
+        SearchBox.Focus();
+    }
+
+    /// <summary>
+    /// Reveals the search box, showing the sidebar if it's hidden. Ctrl+Shift+F takes
+    /// the keyboard with it; the <c>find</c> command doesn't — an assistant putting
+    /// results on screen shouldn't pull the caret out of whatever the user is typing
+    /// into an HTML artifact.
+    /// </summary>
+    private void FocusSearch(bool takeFocus = true)
+    {
+        if (BtnSidebar.IsChecked != true) BtnSidebar.IsChecked = true;   // raises BtnSidebar_Changed
+        if (!takeFocus) return;
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
+    private void SearchBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape:
+                ClearSearch();
+                e.Handled = true;
+                break;
+
+            // Enter takes the top row — the whole path from "I remember a phrase" to
+            // reading the thing, without the mouse. Once you're on a result, Enter
+            // keeps going: the next match, then the next file. Shift+Enter reverses.
+            // So the key you pressed to get here is the key that keeps you moving,
+            // and you never have to leave the box you're still typing in.
+            case Key.Enter when _allFiles.Count > 0:
+                if (_renderedPath is not null &&
+                    FindOrder.Any(r => PathEq(r.Entry.Path, _renderedPath)))
+                    _ = StepFind(Keyboard.Modifiers == ModifierKeys.Shift ? -1 : +1);
+                else
+                    OpenSidebarItem(_allFiles[0]);
+                e.Handled = true;
+                break;
+
+            // Down hands off to the list, where the normal arrow keys walk the
+            // results and each one renders as you pass it.
+            case Key.Down when SideList.Items.Count > 0:
+                SideList.Focus();
+                (SideList.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.Focus();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    // ---------- Find next / previous ----------
+    // The sidebar says a file has three matches; this is what reaches the other two.
+    // Steps between matches inside the open artifact, and rolls into the next file in
+    // the results when it runs off the end — so one key walks every match in the
+    // folder without going back to the list.
+
+    private sealed record FindStep(int Index, int Count, string Edge);
+
+    /// <summary>
+    /// Result rows that actually contain the query. Rows that matched on filename
+    /// alone are skipped: there is nothing in them to step *to*, and stopping on one
+    /// would read as the search having lost its place.
+    /// </summary>
+    private List<SidebarItem> FindOrder => _allFiles.Where(r => r.Snippet is not null).ToList();
+
+    /// <summary>Guards against a held-down F3 queueing a dozen navigations.</summary>
+    private bool _stepping;
+
+    /// <summary>
+    /// Paints every match in the rendered page and moves to one of them.
+    /// <paramref name="mode"/> is first | last | next | prev; next/prev return an
+    /// <c>edge</c> of over/under instead of wrapping, because wrapping is a decision
+    /// about the whole result set and belongs to the caller, not to one page.
+    /// Returns null when there's nothing to search — an image, a PDF, a native render.
+    /// </summary>
+    private async Task<FindStep?> RunFindStep(string query, string mode)
+    {
+        if (!_webReady || _renderedPath is null) return null;
+        var q = JsonSerializer.Serialize(query);
+        var m = JsonSerializer.Serialize(mode);
+
+        string raw;
+        try
+        {
+            raw = await Web.CoreWebView2.ExecuteScriptAsync($$"""
+                (() => {
+                  const raw = {{q}}, mode = {{m}};
+                  const q = raw.toLowerCase();
+                  if (!q) return { i: -1, n: 0, edge: '' };
+
+                  if (!document.getElementById('av-find-style')) {
+                    const st = document.createElement('style');
+                    st.id = 'av-find-style';
+                    // Every match faint, the current one solid — the same amber the
+                    // scroll-to flash uses, so "found" reads as one idea in the app.
+                    st.textContent =
+                      '::highlight(av-find-all) { background-color: rgba(232,179,57,.20); }' +
+                      '::highlight(av-find-cur) { background-color: rgba(232,179,57,.75); color: #1a1400; }';
+                    document.head.appendChild(st);
+                  }
+                  const clear = () => {
+                    if (CSS.highlights) {
+                      CSS.highlights.delete('av-find-all');
+                      CSS.highlights.delete('av-find-cur');
+                    }
+                  };
+
+                  {{TextMapJs}}
+
+                  const t = mapText(document.body);
+                  const hay = t.full.toLowerCase();
+                  const starts = [];
+                  for (let i = hay.indexOf(q); i >= 0; i = hay.indexOf(q, i + q.length)) starts.push(i);
+
+                  const ranges = [];
+                  for (const s of starts) {
+                    const r = rangeFor(t, s, s + q.length);
+                    if (r) ranges.push(r);
+                  }
+                  const n = ranges.length;
+                  if (!n) { clear(); delete window.__avFind; return { i: -1, n: 0, edge: '' }; }
+
+                  // Position is remembered on the page, which is also how it forgets:
+                  // any navigation is a new document with no __avFind, so opening an
+                  // artifact always starts at its first match.
+                  const prev = window.__avFind;
+                  const at = (prev && prev.q === q && prev.n === n) ? prev.i : -1;
+                  let i;
+                  if (mode === 'first') i = 0;
+                  else if (mode === 'last') i = n - 1;
+                  else if (at < 0) i = mode === 'next' ? 0 : n - 1;
+                  else {
+                    i = mode === 'next' ? at + 1 : at - 1;
+                    if (i >= n) return { i: at, n: n, edge: 'over' };
+                    if (i < 0) return { i: at, n: n, edge: 'under' };
+                  }
+
+                  if (window.Highlight && CSS.highlights) {
+                    CSS.highlights.set('av-find-all', new Highlight(...ranges));
+                    CSS.highlights.set('av-find-cur', new Highlight(ranges[i]));
+                  }
+                  // Not scrollIntoView: a range's parent can be the whole <code>
+                  // block, which would scroll to the top of the file instead.
+                  const rect = ranges[i].getBoundingClientRect();
+                  window.scrollTo({ top: window.scrollY + rect.top - Math.max(60, window.innerHeight / 3), behavior: 'smooth' });
+
+                  window.__avFind = { q: q, n: n, i: i };
+                  return { i: i, n: n, edge: '' };
+                })()
+                """);
+        }
+        catch (Exception) { return null; }   // navigated out from under the script
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+            return new FindStep(
+                doc.RootElement.GetProperty("i").GetInt32(),
+                doc.RootElement.GetProperty("n").GetInt32(),
+                doc.RootElement.TryGetProperty("edge", out var e) ? e.GetString() ?? "" : "");
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>
+    /// F3 / Shift+F3. Moves one match forward or back, crossing into the next result
+    /// file when the current one runs out and wrapping round at the end of the list.
+    /// </summary>
+    private async Task StepFind(int delta)
+    {
+        if (_stepping) return;
+
+        if (_query.Length < Search.MinQueryLength)
+        {
+            TxtDate.Text = "nothing to step through — Ctrl+F to search";
+            return;
+        }
+
+        var order = FindOrder;
+        if (order.Count == 0)
+        {
+            TxtDate.Text = _searchRunning ? "still searching…" : $"no matches for '{_query}'";
+            return;
+        }
+
+        _stepping = true;
+        try
+        {
+            var paths = order.Select(r => r.Entry.Path).ToList();
+            var at = paths.FindIndex(p => PathEq(p, _renderedPath ?? ""));
+
+            // On a result already: try to move within it before changing files.
+            if (at >= 0)
+            {
+                var within = await RunFindStep(_query, delta > 0 ? "next" : "prev");
+                if (within is { Edge: "", Count: > 0 })
+                {
+                    ReportFind(within, at, paths.Count, false);
+                    return;
+                }
+            }
+
+            // Ran off the end of this artifact, or wasn't in the results at all.
+            // Try each remaining file in turn: a file can hold a match in its source
+            // that the render doesn't show — front matter, a link target — so "has a
+            // hit" isn't a promise there's one on screen.
+            var from = at < 0 ? (delta > 0 ? -1 : 0) : at;
+            for (var hop = 1; hop <= paths.Count; hop++)
+            {
+                var raw = from + delta * hop;
+                var idx = ((raw % paths.Count) + paths.Count) % paths.Count;
+                var wrapped = raw >= paths.Count || raw < 0;
+
+                var target = _allFiles.FirstOrDefault(r => PathEq(r.Entry.Path, paths[idx]));
+                if (target is null) continue;
+
+                EnsureOpenAndSelect(target);
+                await WaitForRenderAsync();
+
+                var landed = await RunFindStep(_query, delta > 0 ? "first" : "last");
+                if (landed is { Count: > 0 })
+                {
+                    ReportFind(landed, idx, paths.Count, wrapped);
+                    return;
+                }
+            }
+
+            TxtDate.Text = $"'{_query}' isn't visible in any rendered artifact";
+        }
+        finally { _stepping = false; }
+    }
+
+    private void ReportFind(FindStep step, int fileIndex, int fileCount, bool wrapped)
+    {
+        var across = fileCount > 1 ? $" · file {fileIndex + 1} of {fileCount}" : "";
+        TxtDate.Text = $"match {step.Index + 1} of {step.Count}{across}{(wrapped ? " · wrapped" : "")}";
+    }
+
+    /// <summary>
+    /// Drops the match highlighting from the open page. Called when the query is
+    /// cleared, so an emptied search box doesn't leave the document still marked up.
+    /// </summary>
+    private async Task ClearFindHighlights()
+    {
+        if (!_webReady || _renderedPath is null) return;
+        try
+        {
+            await Web.CoreWebView2.ExecuteScriptAsync("""
+                (() => {
+                  if (CSS.highlights) {
+                    CSS.highlights.delete('av-find-all');
+                    CSS.highlights.delete('av-find-cur');
+                  }
+                  delete window.__avFind;
+                })()
+                """);
+        }
+        catch (Exception) { /* nothing rendered, or mid-navigation */ }
     }
 
     /// <summary>
@@ -1767,8 +2380,27 @@ public partial class MainWindow : Window
     private void SideList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_syncingSelection) return;
-        if (SideList.SelectedItem is not SidebarItem item) return;
+        if (SideList.SelectedItem is SidebarItem item) OpenSidebarItem(item);
+    }
 
+    /// <summary>
+    /// Shows a sidebar row's artifact, reopening its tab if it was closed. Shared
+    /// with the search box's Enter, so both paths behave identically.
+    /// </summary>
+    private void OpenSidebarItem(SidebarItem item)
+    {
+        EnsureOpenAndSelect(item);
+
+        // A row that's here because the phrase is *inside* the file should land on
+        // the phrase, not the top of the document — and show the rest of them, so
+        // the "· 3 matches" the row promised is something you can actually reach.
+        if (item.Snippet is not null && _query.Length >= Search.MinQueryLength)
+            _ = ScrollToMatchAsync(_query);
+    }
+
+    /// <summary>Shows a sidebar row's artifact, reopening its tab if it was closed.</summary>
+    private void EnsureOpenAndSelect(SidebarItem item)
+    {
         if (item.IsClosed)
         {
             // Clicking a greyed (closed) doc reopens its tab
@@ -1783,6 +2415,33 @@ public partial class MainWindow : Window
             RebuildSidebar();
         }
         SelectEntry(item.Entry.Path);
+    }
+
+    /// <summary>
+    /// Waits for the artifact to finish rendering, then highlights every match and
+    /// lands on the first. The render signals are armed synchronously by
+    /// <see cref="ShowEntry"/> before it yields, so this can be started the instant
+    /// the selection changes.
+    /// </summary>
+    private async Task ScrollToMatchAsync(string query)
+    {
+        try
+        {
+            await WaitForRenderAsync();
+            var step = await RunFindStep(query, "first");
+            if (step is not { Count: > 0 })
+            {
+                // The phrase can live in source the render doesn't display — YAML
+                // front matter, an HTML attribute, a link target. Being on the right
+                // file is still the win, and a silent landing beats an error.
+                return;
+            }
+
+            var order = FindOrder;
+            var at = order.FindIndex(r => PathEq(r.Entry.Path, _renderedPath ?? ""));
+            ReportFind(step, at < 0 ? 0 : at, order.Count, false);
+        }
+        catch (Exception) { /* navigated away mid-render */ }
     }
 
     private void TabClose_Click(object sender, RoutedEventArgs e)
@@ -1997,15 +2656,26 @@ public partial class MainWindow : Window
         if (msg.message != WmKeyDown && msg.message != WmSysKeyDown) return;
         if (!IsActive) return;   // another window has focus; not ours to claim
 
-        const int VkControl = 0x11, VkMenu = 0x12;
+        const int VkShift = 0x10, VkControl = 0x11, VkMenu = 0x12;
         const int VkLeft = 0x25, VkRight = 0x27, VkZero = 0x30, VkNumPad0 = 0x60;
+        const int VkF = 0x46, VkF3 = 0x72;
         const int VkAdd = 0x6B, VkSubtract = 0x6D, VkOemPlus = 0xBB, VkOemMinus = 0xBD;
 
         // Modifiers via Win32: WPF's key state isn't updated by messages aimed at
         // the WebView2 child window
         var alt = IsKeyHeld(VkMenu);
         var ctrl = IsKeyHeld(VkControl);
+        var shift = IsKeyHeld(VkShift);
         var vk = (int)msg.wParam;
+
+        // F3 / Shift+F3 — next and previous match, unmodified, as every other app
+        // on this machine spells it.
+        if (!ctrl && !alt && vk == VkF3)
+        {
+            _ = StepFind(shift ? -1 : +1);
+            handled = true;
+            return;
+        }
 
         if (alt && !ctrl)
         {
@@ -2014,7 +2684,16 @@ public partial class MainWindow : Window
         }
         else if (ctrl && !alt)
         {
-            if (vk is VkOemPlus or VkAdd) { StepZoom(+0.1); handled = true; }
+            // Ctrl+F and Ctrl+Shift+F both open the search box. Ctrl+F was claimed
+            // late and deliberately: AreBrowserAcceleratorKeysEnabled is off, which
+            // took Chromium's find bar away and put nothing back, so Ctrl+F has been
+            // a dead key in a document viewer. The cost is that an HTML artifact
+            // running its own Ctrl+F handler no longer sees it — rare, and it still
+            // has its own on-page controls.
+            if (vk == VkF) { FocusSearch(); handled = true; }
+            // Shift is not excluded below on purpose: Ctrl+Shift+= is how Ctrl++ is
+            // actually typed on a US layout, and zoom has always accepted it.
+            else if (vk is VkOemPlus or VkAdd) { StepZoom(+0.1); handled = true; }
             else if (vk is VkOemMinus or VkSubtract) { StepZoom(-0.1); handled = true; }
             else if (vk is VkZero or VkNumPad0) { SetZoom(1.0); handled = true; }
         }
@@ -2027,6 +2706,22 @@ public partial class MainWindow : Window
             var key = e.Key == Key.System ? e.SystemKey : e.Key;
             if (key == Key.Left) { Step(-1); e.Handled = true; }
             else if (key == Key.Right) { Step(+1); e.Handled = true; }
+            return;
+        }
+
+        if (e.Key == Key.F3)
+        {
+            _ = StepFind(Keyboard.Modifiers == ModifierKeys.Shift ? -1 : +1);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.F &&
+            (Keyboard.Modifiers == ModifierKeys.Control ||
+             Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)))
+        {
+            FocusSearch();
+            e.Handled = true;
             return;
         }
 

@@ -121,15 +121,40 @@ Fixing it means vendoring a larger highlight.js build (exe size) or adding just
 those two language files. Either is a deliberate size-vs-coverage call, not a
 typo fix — hence deferred rather than folded into the v1.2.0 rendering work.
 
-## 4. No per-version release notes
+## 4. No per-version release notes — **DONE 1.7.0**
 
-`.github/release-notes.md` is static install instructions, so a release page
-says nothing about what changed in that version. **Deliberately deferred**: a
-changelog written for an audience of one is paperwork.
+`CHANGELOG.md` now covers every release, and `.github/release-notes.md` leads
+with what's new in the version being released rather than only install steps.
 
-Cheap when the time comes — every tag so far is annotated with real notes, so
-`git tag -l -n99` is the raw material and the job is transcription. Keep
-annotating tags and it stays that way.
+**What changed the priority**: this was deferred as "a changelog written for an
+audience of one is paperwork", which was true until 1.6.0 shipped the self-update
+banner. That banner pushes an **Update now** button at people, and the release it
+pointed to said nothing about what they'd be updating to. Asking someone to
+replace their exe with no reason given is a worse ask than the changelog was.
+
+**The raw material was already rotting.** The original note said "every tag so
+far is annotated with real notes, so `git tag -l -n99` is the transcription
+source. Keep annotating tags and it stays that way." That stopped being true
+immediately: `v1.5.0` and `v1.6.0` were both tagged with nothing but "Bump the
+version to X". Those two entries had to be reconstructed from their commits and
+read thinner than the rest because of it.
+
+So the maintenance rule is now the other way round: **CHANGELOG.md is the
+source**, written as part of the change, and the tag annotation is a copy of its
+section. A tag with no notes is no longer a lost entry.
+
+## 4b. Version numbers are a notification now (noted 1.7.0)
+
+Related, and worth writing down because it isn't obvious from the code: before
+1.6.0 the version was a label. After it, the version is what triggers the update
+banner on every install — so cutting a release is *sending a message to
+everyone*, and the number should only move when there's something worth
+interrupting for. Small features accumulate on `main` unversioned and go out
+batched. The exception is a fix for something users are actually hitting: a
+broken thing justifies the banner where a convenience doesn't.
+
+"Show in Explorer" was the case that surfaced this — a one-commit feature that
+would have been a release of its own under the old habit.
 
 ## 5. The pure renderers still have no tests
 

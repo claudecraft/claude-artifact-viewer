@@ -1033,14 +1033,255 @@ internal static class Renderers
   }
 """;
 
-    internal static string BuildMarkdownHtml(string markdown) =>
-        BuildDocumentHtml(Markdown.ToHtml(markdown, MarkdownPipeline));
+    // ---------- Markdown outline ----------
+    // The counterpart to the SQL jump index, and deliberately the same shape: a
+    // 250px sticky column, the entry for wherever you're scrolled staying lit, the
+    // enclosing section marked as a trail. A second, differently-behaved navigation
+    // panel would be worse than none.
+
+    /// <summary>One entry in a markdown document's outline. Text is plain, not HTML.</summary>
+    internal readonly record struct Heading(int Level, string Id, string Text, string ParentId);
+
+    private static readonly System.Text.RegularExpressions.Regex HeadingTag =
+        new(@"<h([1-6])\b([^>]*)>(.*?)</h\1\s*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.Singleline |
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex IdAttribute =
+        new(@"\bid\s*=\s*[""']([^""']*)[""']",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex AnyTag =
+        new(@"<[^>]+>", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Pulls the heading structure out of rendered markdown, giving any heading that
+    /// lacks one an id to be scrolled to.
+    /// <para>
+    /// Reads the rendered HTML rather than the markdown source on purpose: `#` inside
+    /// a fenced code block is not a heading, and Markdig has already made that
+    /// judgement. Headings written as raw HTML in the source get indexed too, which
+    /// re-parsing the markdown would miss.
+    /// </para>
+    /// Returns the HTML with ids filled in, and the outline in document order.
+    /// </summary>
+    internal static (string Html, List<Heading> Headings) IndexHeadings(string html)
+    {
+        var found = new List<Heading>();
+        var stack = new List<Heading>();   // open ancestors, shallowest first
+        var seq = 0;
+
+        var rewritten = HeadingTag.Replace(html, m =>
+        {
+            var level = m.Groups[1].Value[0] - '0';
+            var attrs = m.Groups[2].Value;
+            var inner = m.Groups[3].Value;
+
+            // Decoded here so callers hold plain text and encode once at the point of
+            // use — the same string has to survive both an attribute and a text node.
+            var text = System.Net.WebUtility.HtmlDecode(AnyTag.Replace(inner, "")).Trim();
+            if (text.Length == 0) return m.Value;   // an image-only heading indexes as nothing
+
+            seq++;
+            var existing = IdAttribute.Match(attrs);
+            var id = existing.Success ? existing.Groups[1].Value : "";
+            if (id.Length == 0)
+            {
+                id = $"av-h{seq}";
+                attrs += $" id=\"{id}\"";
+            }
+
+            // Nearest open heading shallower than this one. Markdown skips levels
+            // freely (h2 straight to h4), so this is by comparison, not by counting.
+            while (stack.Count > 0 && stack[^1].Level >= level) stack.RemoveAt(stack.Count - 1);
+            var parent = stack.Count > 0 ? stack[^1].Id : "";
+
+            var heading = new Heading(level, id, text, parent);
+            stack.Add(heading);
+            found.Add(heading);
+
+            return $"<h{level}{attrs}>{inner}</h{level}>";
+        });
+
+        return (rewritten, found);
+    }
+
+    /// <summary>
+    /// Builds the outline column, or nothing when there isn't enough structure to be
+    /// worth 250px — a title plus one section is a list you can already see.
+    /// </summary>
+    internal static string BuildOutlineNav(List<Heading> headings)
+    {
+        if (headings.Count < 3) return "";
+
+        // Indent relative to the shallowest heading present: a document whose top
+        // level is h2 shouldn't start indented, and one that never uses h2 shouldn't
+        // leave a gap for it. Capped, because past three steps the column is margin.
+        var top = headings.Min(h => h.Level);
+
+        var items = new StringBuilder();
+        foreach (var h in headings)
+        {
+            var depth = Math.Min(h.Level - top, 3);
+            var text = System.Net.WebUtility.HtmlEncode(h.Text);
+            // role="link" because these carry no href — see OutlineJs for why. Without
+            // it they'd be anonymous boxes to a screen reader and unreachable by
+            // keyboard convention, which is a poor trade for dodging the base tag.
+            items.Append("<li class=\"lv").Append(depth).Append("\">")
+                 .Append("<a role=\"link\" tabindex=\"0\" data-for=\"").Append(h.Id).Append('"')
+                 .Append(" data-parent=\"").Append(h.ParentId).Append('"')
+                 .Append(" title=\"").Append(text).Append("\">")
+                 .Append("<span class=\"name\">").Append(text).Append("</span></a></li>");
+        }
+
+        var label = $"{headings.Count} sections";
+        return $"<nav id=\"idx\"><div class=\"idxhdr\">{label}</div><ol>{items}</ol></nav>";
+    }
+
+    /// <summary>
+    /// Layout and styling for a document that has an outline beside it. Kept out of
+    /// <see cref="DocumentCss"/> because it restructures <c>body</c>, and notebooks
+    /// share that shell without an outline.
+    /// </summary>
+    private const string OutlineCss = """
+  /* body becomes the flex row; the document moves into <main> and keeps the
+     measure it had, centred in whatever space the outline leaves. */
+  html { scroll-behavior: smooth; }
+  body { max-width: none; margin: 0; padding: 0; display: flex; align-items: flex-start; }
+  main { flex: 1 1 auto; min-width: 0; max-width: 860px; margin: 0 auto; padding: 28px 36px 60px; }
+
+  #idx {
+    position: sticky; top: 0; flex: 0 0 250px;
+    max-height: 100vh; overflow-y: auto;
+    background: #252526; border-right: 1px solid #333;
+    font: 12px system-ui, sans-serif;
+  }
+  .idxhdr { padding: 7px 14px; color: #7A7A7A; font-size: 10px; letter-spacing: .08em;
+            text-transform: uppercase; border-bottom: 1px solid #333;
+            position: sticky; top: 0; background: #252526; z-index: 2; }
+  #idx ol { list-style: none; margin: 0; padding: 4px 0; }
+  #idx a { display: block; padding: 5px 14px; text-decoration: none; cursor: pointer;
+           border-left: 2px solid transparent; }
+  #idx a:hover { background: #313135; text-decoration: none; }
+  #idx a.on { background: #3A4048; border-left-color: #35B7F5; }
+  /* The enclosing section of the current heading stays marked, so the outline
+     answers "where am I" and not only "where can I go" */
+  #idx a.trail { border-left-color: #14506B; }
+  #idx .name { color: #D4D4D4; font-size: 11.5px; overflow-wrap: anywhere; }
+  #idx a.on .name { color: #FFFFFF; }
+  #idx .lv1 a { padding-left: 26px; }
+  #idx .lv2 a { padding-left: 38px; }
+  #idx .lv3 a { padding-left: 50px; }
+  #idx .lv1 .name { font-size: 11px; color: #B4B4B4; }
+  #idx .lv2 .name, #idx .lv3 .name { font-size: 11px; color: #9A9A9A; }
+
+  /* A 250px column inside a narrow window costs more than it gives */
+  @media (max-width: 700px) { #idx { display: none; } }
+
+  /* Jumped-to heading stays lit until you jump somewhere else, so it answers
+     "did I land where I meant to" as well as marking the spot. */
+  main :is(h1,h2,h3,h4,h5,h6) { scroll-margin-top: 12px; }
+  .av-outline-target {
+    background: rgba(255, 213, 79, .13);
+    box-shadow: inset 3px 0 0 #E3B341;
+    border-radius: 3px;
+  }
+
+  @media print {
+    body { display: block; max-width: none; margin: 0; padding: 0; }
+    #idx { display: none; }
+    main { max-width: none; margin: 0; padding: 0; }
+    /* Wherever you happened to be sitting isn't part of the document */
+    .av-outline-target { background: none; box-shadow: none; }
+  }
+""";
+
+    /// <summary>
+    /// Drives the outline. Clicks scroll from script rather than through
+    /// <c>href="#id"</c>: this page carries a <c>&lt;base&gt;</c> pointing at the
+    /// watch folder, and a fragment-only link resolves against the base URL — so an
+    /// anchor would navigate to the watch folder root instead of moving the page. The
+    /// SQL view has no base tag, which is why it can use plain anchors and this can't.
+    /// </summary>
+    private const string OutlineJs = """
+  try {
+    const idx = document.getElementById('idx');
+    const links = new Map([...document.querySelectorAll('#idx a')].map(a => [a.dataset.for, a]));
+    const targets = [...document.querySelectorAll('main h1, main h2, main h3, main h4, main h5, main h6')]
+      .filter(h => links.has(h.id));
+
+    if (idx && links.size && targets.length) {
+      let lit = null;
+      const jump = a => {
+        const el = document.getElementById(a.dataset.for);
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        lit?.classList.remove('av-outline-target');
+        el.classList.add('av-outline-target');
+        lit = el;
+      };
+      idx.addEventListener('click', e => {
+        const a = e.target.closest('a[data-for]');
+        if (a) { e.preventDefault(); jump(a); }
+      });
+      idx.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const a = e.target.closest('a[data-for]');
+        if (a) { e.preventDefault(); jump(a); }
+      });
+
+      // Last-heading-past-the-line rather than IntersectionObserver, matching the
+      // SQL index: document order gives monotonically increasing tops, so the last
+      // one above the line is unambiguous even with sections nested inside sections.
+      let active = null, trail = null, queued = false;
+      const update = () => {
+        queued = false;
+        let cur = targets[0];
+        for (const t of targets) {
+          if (t.getBoundingClientRect().top <= 64) cur = t; else break;
+        }
+        const a = links.get(cur.id);
+        if (!a || a === active) return;
+        active?.classList.remove('on');
+        trail?.classList.remove('trail');
+        a.classList.add('on');
+        active = a;
+
+        trail = a.dataset.parent ? links.get(a.dataset.parent) : null;
+        trail?.classList.add('trail');
+
+        // Keep the active entry visible in a long outline. scrollTop directly, not
+        // scrollIntoView: that scrolls ancestors too and fights the page scroll
+        // that triggered this.
+        const top = a.offsetTop, bottom = top + a.offsetHeight;
+        if (top < idx.scrollTop + 24 || bottom > idx.scrollTop + idx.clientHeight - 8) {
+          idx.scrollTop = Math.max(0, top - idx.clientHeight / 2);
+        }
+      };
+      addEventListener('scroll',
+        () => { if (!queued) { queued = true; requestAnimationFrame(update); } },
+        { passive: true });
+      update();
+    }
+  } catch (e) { /* no outline behaviour; the document still reads */ }
+""";
+
+    internal static string BuildMarkdownHtml(string markdown)
+    {
+        var (html, headings) = IndexHeadings(Markdown.ToHtml(markdown, MarkdownPipeline));
+        var nav = BuildOutlineNav(headings);
+        return nav.Length == 0
+            ? BuildDocumentHtml(html)
+            : BuildDocumentHtml($"{nav}<main>{html}</main>", OutlineCss, OutlineJs);
+    }
 
     /// <summary>
     /// Wraps already-rendered document HTML in the shared page shell: styles,
     /// vendored highlight.js and mermaid, and the render-done signal.
     /// </summary>
-    private static string BuildDocumentHtml(string body, string extraCss = "") => $$"""
+    private static string BuildDocumentHtml(string body, string extraCss = "", string extraJs = "") => $$"""
 <!DOCTYPE html>
 <html>
 <head>
@@ -1090,6 +1331,10 @@ internal static class Renderers
       banner.textContent = 'mermaid failed: ' + (err && err.message ? err.message : err);
       document.body.prepend(banner);
     }
+
+    // After mermaid, so the outline's position tracking measures the page at its
+    // final height rather than before the diagrams have taken up their space.
+{{extraJs}}
 
     // Tells the host that highlighting and diagrams are done, so a PDF export
     // doesn't print half-rendered content.

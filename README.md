@@ -43,6 +43,11 @@ table to terminal scrollback.
 - **SQL scripts** (`.sql`) get a view of their own — batches banded, a sticky
   header naming the object you're inside, and a jump index of every definition
   and numbered step. See [Long SQL scripts](#long-sql-scripts).
+- **Long markdown gets an outline** — every heading in a sticky column beside the
+  document, nested by level, with the section you're currently reading kept lit
+  and its parent marked behind it. Click to jump. Appears from three headings up,
+  and stays out of the way otherwise: hidden on a narrow window, and absent from
+  PDF exports.
 - **Jupyter notebooks** (`.ipynb`) — markdown cells rendered, code cells
   highlighted, and outputs shown beneath them: stream text, `text/plain`
   results, embedded PNG/JPEG figures, HTML output, and tracebacks with the
@@ -72,6 +77,26 @@ table to terminal scrollback.
 - **☰ sidebar** — full file list with timestamps; closed docs appear greyed
   and click to reopen; hover a row for a 🗑 that deletes the file (to the
   Recycle Bin)
+- **Search the whole folder** (`Ctrl+F`) — the box at the top of the sidebar
+  narrows the list by filename as you type, and after a short pause it also looks
+  *inside* every artifact. Matching rows show the line that matched; clicking one
+  opens the artifact scrolled to that line. Files named like the query come
+  first, then files that only matched on their contents. `Esc` clears, `↓` moves
+  into the list. Claude can drive it with
+  [`find`](#claude-can-drive-the-viewer), which leaves the results in your
+  sidebar rather than just reporting them.
+- **Step through every match** (`F3` / `Shift+F3`, or `Enter` / `Shift+Enter`
+  from the search box) — every occurrence in the open artifact is highlighted,
+  the current one solid, and the title bar counts your place: `match 2 of 3 ·
+  file 4 of 6`. Run off the end of a file and it opens the next artifact that
+  contains the phrase, wrapping round at the end of the results. So one key walks
+  every match in the folder without going back to the list.
+- **Sync litter is ignored** — a shared folder makes conflicted copies of its
+  own accord, and Office leaves `~$` lock files behind. Those don't get tabs.
+  Add your own patterns with `"ignore": "*.bak; draft-*"` in `settings.json`
+  (semicolons, because commas are legal in filenames), or turn the built-in list
+  off with `"ignoreDefaults": "false"` if one of them is a real filename of
+  yours. See [Ignored files](#ignored-files).
 - **📌 always-on-top** pin, **📁** opens the watched folder
 - **📥 Keep** — copies the current file to a configured "keep folder"
   (right-click to set it). The watch folder is a scratchpad; Keep is the
@@ -102,11 +127,13 @@ table to terminal scrollback.
   (`.pdf`, audio, video).
 - **Claude can drive the viewer** — a file-based control channel
   (`%LOCALAPPDATA%\ArtifactViewer\command.txt` → `command-result.txt`) with
-  seven commands: `capture <png-path>` screenshots the current render (Claude
+  eight commands: `capture <png-path>` screenshots the current render (Claude
   can verify the chart it just wrote actually looks right), `show <file>`
   brings an artifact on screen, `scroll-to <heading|line|text>` jumps to a
   section, a source line range, or the first text match — and flash-highlights
-  what it landed on,
+  what it landed on, `find <text>` searches every artifact for a phrase and
+  leaves the hits in your sidebar, so you see what it found and not just what
+  it decided to tell you about,
   `pdf [pdf-path]` exports the current artifact (defaults to the same name
   beside the source; never prompts), `copy [file]` clipboards an artifact's
   source, `share [--move] [file]` puts one in the
@@ -332,6 +359,32 @@ If it appears in the folder, it gets a tab.
 
 ![A JSON API response dropped into the folder, highlighted on the app's own page](docs/examples/example-any-file.png)
 
+### Finding one again
+
+A watch folder is a scratchpad, and scratchpads accumulate. Forty artifacts in,
+the thing you want is the one where you worked out the caching numbers — and you
+have no idea what you called it.
+
+`Ctrl+F` puts the cursor in the sidebar's search box. Type a phrase from the
+document, not its name: the list narrows to the artifacts that contain it, each
+showing the line that matched and how many times. Click one and it opens scrolled
+to that line, with every occurrence highlighted and the one you're on picked out.
+
+From there `F3` walks the rest — the next match, then the next *file* when this
+one runs out, wrapping round at the end. `Shift+F3` reverses. The title bar keeps
+your place (`match 2 of 3 · file 4 of 6`), so the "· 3 matches" the sidebar
+promised is something you can actually get to.
+
+A note on `Ctrl+F`: the viewer turns off Chromium's own keyboard shortcuts, so
+the browser's find bar was never available here — `Ctrl+F` was a dead key until
+this took it over. The trade is that an HTML artifact running its own `Ctrl+F`
+handler won't see the keystroke; its on-page controls still work.
+
+Claude can do the same on your behalf. Tell it "find the report where we
+compared the caching strategies" and it runs `find caching`, gets the file list
+back, and shows you the one it picked — with the rest still listed in your
+sidebar, so you can overrule it if it chose wrong.
+
 ### Long SQL scripts
 
 A migration script with twenty procedures in it is read by scanning for the next
@@ -413,10 +466,46 @@ space](#the-watch-folder-is-trusted-space) applies to it, with the difference
 that you aren't the author. Share a folder with people you'd trust to hand you
 an HTML file.
 
-Sync clients also leave litter — conflicted copies, `.tmp` files, `.DS_Store`
-from a Mac — and those currently get tabs like anything else. An ignore list is
-the obvious next step; it isn't written yet, deliberately, because which junk
-actually appears depends on which sync client you use.
+Sync clients also leave litter, which is what the [ignore
+list](#ignored-files) is for.
+
+## Ignored files
+
+Some files in a watched folder aren't artifacts — they're byproducts of whatever
+else is touching the folder. A shared folder makes conflicted copies when two
+people write at once; Word and Excel leave `~$name.docx` lock files, which really
+are `.docx` and really would open. These are skipped entirely: no tab, no sidebar
+row, and they aren't searched.
+
+The built-in list covers the byproducts that keep a real extension, since the
+rest are already excluded by having an extension the viewer doesn't render:
+
+| Pattern | Left behind by |
+|---|---|
+| `*conflicted copy*` | Dropbox |
+| `*.sync-conflict-*` | Syncthing |
+| `~$*` | Word / Excel |
+| `.~lock.*` | LibreOffice |
+| `.DS_Store`, `desktop.ini`, `Thumbs.db` | macOS / Windows |
+| `*.tmp`, `*.temp`, `*.part`, `*.partial`, `*.crdownload`, `*.download` | in-progress writes and downloads |
+
+Add your own in `settings.json`, as semicolon-separated globs — semicolons
+because commas are perfectly legal in filenames:
+
+```json
+"ignore": "*.bak; draft-*; scratch-??.md"
+```
+
+`*` and `?` mean what they mean in Explorer, and patterns match the whole
+filename, so `*.tmp` won't quietly swallow `notes.tmp.md`. If one of the built-in
+patterns collides with a name you actually use, drop the whole list with
+`"ignoreDefaults": "false"` and keep only your own.
+
+Two conflict formats are deliberately **not** on the list. OneDrive appends the
+machine name (`report-DESKTOP-A1B2C3.md`) and Google Drive appends a number
+(`report (1).md`) — both are shapes people also name files, and hiding a real
+artifact is a worse failure than showing a junk one. Add them yourself if your
+folder produces them.
 
 ## Implementation notes
 

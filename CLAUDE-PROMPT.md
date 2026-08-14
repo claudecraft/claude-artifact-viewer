@@ -92,7 +92,9 @@ ok/error, detail). Commands:
   range on code/log artifacts (`scroll-to 355-367`), or the first text match
   anywhere in the render. Whatever it lands on gets a briefly flashed highlight.
   Use with "look at section X" / "focus on Y".
-- `find <text>` — search every artifact in the folder for a phrase, and leave the
+- `find <text>` — **Windows only for now; the macOS build returns an unknown-command
+  error, so fall back to reading the folder yourself there.** Search every artifact
+  in the folder for a phrase, and leave the
   results in the viewer's sidebar where I can see them. Returns the matching files
   with the line number of the first hit in each. Use it **before** guessing at a
   filename whenever I refer to something by what it said rather than what it was

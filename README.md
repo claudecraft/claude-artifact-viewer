@@ -43,7 +43,7 @@ table to terminal scrollback.
 - **SQL scripts** (`.sql`) get a view of their own — batches banded, a sticky
   header naming the object you're inside, and a jump index of every definition
   and numbered step. See [Long SQL scripts](#long-sql-scripts).
-- **Long markdown gets an outline** — every heading in a sticky column beside the
+- **Long markdown gets an outline** *(Windows for now)* — every heading in a sticky column beside the
   document, nested by level, with the section you're currently reading kept lit
   and its parent marked behind it. Click to jump. Appears from three headings up,
   and stays out of the way otherwise: hidden on a narrow window, and absent from
@@ -77,7 +77,7 @@ table to terminal scrollback.
 - **☰ sidebar** — full file list with timestamps; closed docs appear greyed
   and click to reopen; hover a row for a 🗑 that deletes the file (to the
   Recycle Bin)
-- **Search the whole folder** (`Ctrl+F`) — the box at the top of the sidebar
+- **Search the whole folder** (`Ctrl+F`, Windows for now) — the box at the top of the sidebar
   narrows the list by filename as you type, and after a short pause it also looks
   *inside* every artifact. Matching rows show the line that matched; clicking one
   opens the artifact scrolled to that line. Files named like the query come
@@ -86,12 +86,12 @@ table to terminal scrollback.
   [`find`](#claude-can-drive-the-viewer), which leaves the results in your
   sidebar rather than just reporting them.
 - **Step through every match** (`F3` / `Shift+F3`, or `Enter` / `Shift+Enter`
-  from the search box) — every occurrence in the open artifact is highlighted,
+  from the search box; Windows for now) — every occurrence in the open artifact is highlighted,
   the current one solid, and the title bar counts your place: `match 2 of 3 ·
   file 4 of 6`. Run off the end of a file and it opens the next artifact that
   contains the phrase, wrapping round at the end of the results. So one key walks
   every match in the folder without going back to the list.
-- **Sync litter is ignored** — a shared folder makes conflicted copies of its
+- **Sync litter is ignored** *(Windows for now)* — a shared folder makes conflicted copies of its
   own accord, and Office leaves `~$` lock files behind. Those don't get tabs.
   Add your own patterns with `"ignore": "*.bak; draft-*"` in `settings.json`
   (semicolons, because commas are legal in filenames), or turn the built-in list
@@ -296,7 +296,12 @@ control channel, same SQL view. Signed and notarized, so it installs without
 warnings. Grab the `.dmg` from the latest `v2.x` release; macOS 11+, Apple
 Silicon and Intel. Its folders live where a Mac expects them: the watch folder
 at `~/Documents/claude_artifacts`, settings and the control channel in
-`~/Library/Application Support/ArtifactViewer/`. Linux is the remaining
+`~/Library/Application Support/ArtifactViewer/`.
+
+Four things added to the Windows build in 1.7.0 haven't been ported yet: folder
+search, `F3` match stepping, the markdown outline, and the sync-litter ignore
+list — along with the `find` control verb the first of those adds. Everything
+else behaves the same on both. Linux is the remaining
 not-done-yet, and the Tauri rewrite is most of the way there.
 
 ## Teaching Claude Code to use it

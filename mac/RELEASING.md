@@ -2,11 +2,14 @@
 
 ## One-time setup (done 2026-08-09)
 
-- **Signing**: "Developer ID Application: NAME (TEAMID)" in the
-  login keychain. (Ignore the "Apple Development (TEAMID)" identity — that
-  is Xcode's free personal team and cannot notarize.)
+- **Signing**: the **Developer ID Application** identity in the login keychain.
+  `security find-identity -v -p codesigning` prints it. (Ignore any plain
+  "Apple Development" identity — that is Xcode's free personal team and cannot
+  notarize.) The identity string is deliberately not written down here: it
+  embeds the maintainer's legal name and this file is public. See
+  *Values kept out of this file* below.
 - **Notarization**: keychain profile `artifact-viewer-notary`
-  (`xcrun notarytool store-credentials … --team-id TEAMID`).
+  (`xcrun notarytool store-credentials … --team-id <TEAM_ID>`).
 - **Updater key**: `~/.tauri/artifact-viewer-updater.key`.
   ⚠️ **Back this file up to the password manager.** If it is lost, shipped
   apps can never verify another update — every user reinstalls by hand.
@@ -32,8 +35,20 @@
 |---|---|
 | `APPLE_CERTIFICATE` | base64 of the Developer ID Application `.p12` export |
 | `APPLE_CERTIFICATE_PASSWORD` | the `.p12` export password |
-| `APPLE_ID` | APPLE_ID |
+| `APPLE_ID` | the Apple ID used for notarization |
 | `APPLE_PASSWORD` | an app-specific password |
-| `APPLE_TEAM_ID` | TEAMID |
+| `APPLE_TEAM_ID` | the 10-character Apple Developer Team ID |
 | `TAURI_SIGNING_PRIVATE_KEY` | contents of `~/.tauri/artifact-viewer-updater.key` |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | empty (key generated with --ci) |
+
+## Values kept out of this file
+
+This repository is public and the project is published under a standalone
+identity, so the concrete signing values live in the password manager, not here:
+the Developer ID identity string (which contains a legal name), the Apple Team
+ID, and the notarization Apple ID. They are already set as GitHub Actions
+secrets; the table above names them so a rotation knows what to replace.
+
+`mac/tests/release-build.sh` reads `APPLE_SIGNING_IDENTITY` from the
+environment for the same reason, and fails with instructions if it is unset
+rather than quietly producing an unsigned build.

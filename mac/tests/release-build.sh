@@ -2,7 +2,9 @@
 # Local release build: signed, notarized, stapled, verified.
 #
 # Prerequisites (already on this machine):
-#   - keychain: "Developer ID Application: NAME (TEAMID)"
+#   - keychain: your "Developer ID Application: NAME (TEAMID)" identity.
+#     Not written down here: this file is public, and the identity string is
+#     your legal name. `security find-identity -v -p codesigning` lists it.
 #   - notarytool keychain profile: artifact-viewer-notary
 #   - updater key: ~/.tauri/artifact-viewer-updater.key  (BACK THIS UP —
 #     losing it means shipped apps can never auto-update again)
@@ -11,7 +13,9 @@
 set -e
 cd "$(dirname "$0")/.."
 
-export APPLE_SIGNING_IDENTITY="Developer ID Application: NAME (TEAMID)"
+# Supplied by the environment rather than hardcoded, so a public repo doesn't
+# carry the maintainer's legal name. Fails loudly rather than building unsigned.
+: "${APPLE_SIGNING_IDENTITY:?export APPLE_SIGNING_IDENTITY=\"Developer ID Application: NAME (TEAMID)\" first — see 'security find-identity -v -p codesigning'}"
 # NB: must be TAURI_SIGNING_PRIVATE_KEY (it accepts a path); the _PATH
 # variant is silently ignored and the updater .sig never gets written.
 # The empty password must be EXPLICIT or the bundler prompts a TTY that

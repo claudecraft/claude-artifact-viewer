@@ -1377,6 +1377,46 @@ public partial class MainWindow : Window
         catch (Exception ex) { TxtDate.Text = $"copy failed: {ex.Message}"; }
     }
 
+    // ---------- Reveal in Explorer ----------
+
+    /// <summary>
+    /// Opens Explorer with the artifact selected. The path is passed after the
+    /// /select, switch inside quotes because artifact paths routinely contain
+    /// spaces (Documents\claude_artifacts, the Dropbox team folder), and Explorer
+    /// treats an unquoted space as an argument break.
+    /// </summary>
+    private void TabReveal_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not FileEntry entry) return;
+
+        try
+        {
+            if (File.Exists(entry.Path))
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{entry.Path}\""));
+            }
+            else
+            {
+                // The tab can outlive the file (deleted or moved under the watcher).
+                // Fall back to the containing folder rather than doing nothing —
+                // explorer.exe /select, on a missing file opens Documents instead.
+                var dir = System.IO.Path.GetDirectoryName(entry.Path);
+                if (dir is null || !Directory.Exists(dir))
+                {
+                    TxtDate.Text = "file and folder are both gone";
+                    return;
+                }
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\""));
+                TxtDate.Text = "file is gone — opened its folder";
+            }
+        }
+        catch (Exception ex)
+        {
+            TxtDate.Text = $"reveal failed: {ex.Message}";
+        }
+    }
+
     // ---------- Keep (promote to a durable folder) ----------
 
     private bool PickKeepDir()

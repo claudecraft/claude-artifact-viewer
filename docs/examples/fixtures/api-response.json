@@ -1,0 +1,23 @@
+{
+  "request": {
+    "id": "req_8f2c41a9",
+    "path": "/v1/catalog/items",
+    "method": "GET",
+    "received": "2026-08-14T09:41:07.220Z"
+  },
+  "cache": {
+    "status": "miss",
+    "key": "catalog:items:page=1:locale=en-GB",
+    "latency_ms": 18.4,
+    "populated": true
+  },
+  "items": [
+    { "sku": "AX-1180", "name": "Bench vice, 100mm", "price": 48.5, "in_stock": true },
+    { "sku": "AX-1182", "name": "Bench vice, 150mm", "price": 71.0, "in_stock": true },
+    { "sku": "DR-0440", "name": "Drill stand", "price": 133.25, "in_stock": false }
+  ],
+  "page": { "number": 1, "size": 3, "total_items": 412, "total_pages": 138 },
+  "warnings": [
+    "locale 'en-GB' fell back to 'en' for 1 field"
+  ]
+}

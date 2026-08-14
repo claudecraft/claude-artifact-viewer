@@ -145,7 +145,7 @@ table to terminal scrollback.
   auto-displays only if you're already viewing the latest (browsing history
   never gets interrupted)
 
-![Sidebar with a greyed closed doc and the hover delete button](docs/examples/sidebar.png)
+![The viewer with the sidebar open: search box at the top, a greyed closed doc, the hover delete button, and a markdown outline beside the document](docs/examples/sidebar.png)
 
 ## Getting started
 
@@ -375,10 +375,25 @@ one runs out, wrapping round at the end. `Shift+F3` reverses. The title bar keep
 your place (`match 2 of 3 · file 4 of 6`), so the "· 3 matches" the sidebar
 promised is something you can actually get to.
 
+![Searching the folder: results down the left with the line each one matched, and the document opened on that line with every occurrence highlighted](docs/examples/example-search.png)
+
 A note on `Ctrl+F`: the viewer turns off Chromium's own keyboard shortcuts, so
 the browser's find bar was never available here — `Ctrl+F` was a dead key until
 this took it over. The trade is that an HTML artifact running its own `Ctrl+F`
 handler won't see the keystroke; its on-page controls still work.
+
+### Long markdown documents
+
+A report long enough to be worth writing down is long enough to get lost in.
+Markdown artifacts with three or more headings get an outline beside them: every
+heading, nested by level, with the section you're currently reading kept lit and
+its parent marked behind it. Click an entry to jump.
+
+It reads the *rendered* document rather than the markdown source, so a `#` inside
+a fenced code block isn't mistaken for a heading. The column hides itself on a
+narrow window, and never appears in a PDF export.
+
+![A markdown report with its outline: headings down the left, the current section highlighted](docs/examples/example-outline.png)
 
 Claude can do the same on your behalf. Tell it "find the report where we
 compared the caching strategies" and it runs `find caching`, gets the file list

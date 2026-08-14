@@ -8,7 +8,33 @@ Ordered by what a first-time visitor sees first.
 
 ---
 
-## 1. Two README screenshots contradict the app
+## 1. Two README screenshots contradict the app — **DONE 1.7.0**
+
+Both refreshed, plus two new ones, and the reason they went stale is fixed.
+
+- **`docs/examples/fixtures/`** now holds the six-file demo set
+  (`integration-test.md`, `artifact-viewer-readme.md`, `caching-comparison.md`,
+  `test-timings.html`, `request-flow.md`, `api-response.json`) alongside the two
+  SQL scripts. Nothing has to be reconstructed from an image again.
+- **`tools/refresh-screenshots.ps1`** drives the whole set. It stages the
+  fixtures with increasing timestamps so tab order is stable, seeds
+  `integration-test.md` as a closed tab, and — the part that isn't obvious —
+  backs up `settings.json`, `closed-tabs.json` and `pinned-tabs.json`, points
+  the team folder at an empty directory, and restores all of it in a `finally`.
+  Without that, whoever runs it publishes their colleagues' filenames and comes
+  back to a viewer pointed at a deleted temp folder.
+- Uses the DWM's extended frame bounds rather than `GetWindowRect`, which
+  includes an invisible ~8px resize border and captures whatever window is
+  behind as bleed down the edges.
+
+New: `example-search.png` (the 1.7 headline) and `example-outline.png`.
+
+**Still true and worth keeping in mind:** this automates the capture, not the
+judgement. Look at the images before committing them.
+
+### Original
+
+## 1. Two README screenshots contradicted the app
 
 Both were captured before v1.2.0 and now document behaviour that no longer
 exists.

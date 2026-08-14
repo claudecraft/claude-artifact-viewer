@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Suite timings</title>
+<style>
+  body { background:#141417; color:#e6e6e6; font:15px/1.5 "Segoe UI",system-ui,sans-serif;
+         margin:0; padding:30px 34px; }
+  h1 { margin:0 0 4px; font-size:21px; color:#fff; }
+  p.sub { margin:0 0 26px; color:#8d8d93; font-size:13px; }
+  .row { display:grid; grid-template-columns:190px 1fr 74px; align-items:center;
+         gap:14px; margin:11px 0; }
+  .name { color:#c9c9cf; font-size:13.5px; }
+  .track { background:#232329; border-radius:5px; height:22px; overflow:hidden; }
+  .bar { height:100%; border-radius:5px; }
+  .ms { text-align:right; color:#8d8d93; font-size:12.5px; font-variant-numeric:tabular-nums; }
+  .legend { margin-top:26px; padding-top:16px; border-top:1px solid #2a2a30;
+            color:#8d8d93; font-size:12.5px; }
+  .swatch { display:inline-block; width:10px; height:10px; border-radius:2px;
+            margin:0 6px 0 16px; vertical-align:middle; }
+</style>
+<h1>Suite timings</h1>
+<p class="sub">Wall clock per suite, latency measured at the runner — 14 Aug, build 2291</p>
+
+<div class="row"><div class="name">checkout</div>
+  <div class="track"><div class="bar" style="width:96%;background:#c0603a"></div></div>
+  <div class="ms">41.2s</div></div>
+<div class="row"><div class="name">reporting</div>
+  <div class="track"><div class="bar" style="width:44%;background:#c9a227"></div></div>
+  <div class="ms">18.9s</div></div>
+<div class="row"><div class="name">bulk import</div>
+  <div class="track"><div class="bar" style="width:29%;background:#c9a227"></div></div>
+  <div class="ms">12.4s</div></div>
+<div class="row"><div class="name">catalog</div>
+  <div class="track"><div class="bar" style="width:14%;background:#4f8a5b"></div></div>
+  <div class="ms">6.1s</div></div>
+<div class="row"><div class="name">auth</div>
+  <div class="track"><div class="bar" style="width:7%;background:#4f8a5b"></div></div>
+  <div class="ms">3.0s</div></div>
+
+<div class="legend">
+  <span class="swatch" style="background:#4f8a5b"></span>under budget
+  <span class="swatch" style="background:#c9a227"></span>watch
+  <span class="swatch" style="background:#c0603a"></span>over budget
+</div>

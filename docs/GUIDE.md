@@ -58,7 +58,7 @@ definition, and syntax highlighting alone doesn't help with that — every batch
 looks like every other batch. So `.sql` gets a view of its own:
 
 - **Batches are banded.** Each `GO` batch alternates background, so a new
-  definition is a change of colour you catch while scrolling fast, without
+  definition is a change of color you catch while scrolling fast, without
   reading anything.
 - **A sticky header names the object.** Four hundred lines into
   `spINVOICE_REBUILD_TOTALS`, the header at the top of the window still says so
@@ -114,7 +114,7 @@ Once set:
   get back.
 - **The badge travels with the file, not the row.** Pin a team artifact and it
   moves to the pinned row still wearing its ◆ — the row says what kind of tab it
-  is, the badge says whose it is. It's a shape rather than only a colour, so it
+  is, the badge says whose it is. It's a shape rather than only a color, so it
   still reads if you don't see the amber.
 - **🤝 Share** copies the current artifact into the team folder;
   **right-click to move it** instead, for when it was only ever for them. Same

@@ -142,7 +142,7 @@ are in [the guide](docs/GUIDE.md).
 Tell Claude Code to write its outputs — reports, analyses, dashboards,
 diagrams — into the watched folder and they appear in the viewer as they're
 written, live-updating as Claude iterates. Windows is WPF + WebView2; macOS is
-Tauri + WebKit; same folders, same behaviour.
+Tauri + WebKit; same folders, same behavior.
 
 - **Watches a folder** — new and changed files appear instantly (debounced,
   retries on locked files)
@@ -166,7 +166,7 @@ Tauri + WebKit; same folders, same behaviour.
 - **Jupyter notebooks** (`.ipynb`) — markdown cells rendered, code cells
   highlighted, and outputs shown beneath them: stream text, `text/plain`
   results, embedded PNG/JPEG figures, HTML output, and tracebacks with the
-  terminal colour codes stripped. Read-only; nothing is executed.
+  terminal color codes stripped. Read-only; nothing is executed.
 - **Works offline** — mermaid and highlight.js are bundled into the exe, not
   fetched from a CDN, so markdown, diagrams and code render on a plane and a
   release renders identically forever. Only Word/Excel reach the network.

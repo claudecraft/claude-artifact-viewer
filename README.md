@@ -58,8 +58,10 @@ are ready-made executables for Windows and macOS.
 1. **Download** the file for your machine from the links at the top.
    - **Windows:** one file, ~63 MB, run it. The size is the bundled .NET
      runtime — nothing to install, unzip or configure. Windows shows *"Windows
-     protected your PC"* on first run because the file isn't code-signed:
-     **More info → Run anyway** ([why](docs/TRUST.md#is-it-safe)).
+     protected your PC"* on first run because the file isn't code-signed yet:
+     **More info → Run anyway**. A code-signing application is with the
+     [SignPath Foundation](https://signpath.org/) and the warning goes away
+     once it's approved; until then, [here's how to check the file yourself](docs/TRUST.md#is-it-safe).
    - **macOS:** grab the `.dmg` from the newest `v2.x` release and drag it to
      Applications. 14 MB, signed and notarized, no warnings.
 2. **Teach Claude Code about it.** Copy the contents of

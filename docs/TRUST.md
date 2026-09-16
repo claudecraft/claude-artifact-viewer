@@ -13,9 +13,11 @@ never heard of, answered in full. Back to the [README](../README.md).
 Fair question for an unsigned 63 MB binary from an account you've never heard of.
 (The **macOS build** answers it the traditional way: Developer ID-signed and
 notarized by Apple, so Gatekeeper vouches for it. The Windows build is unsigned
-because Windows code-signing certificates are an ongoing cost with identity
-checks that don't fit a pseudonymous free tool.) What's on offer instead of a
-signature:
+**for now**: a code-signing application is with the
+[SignPath Foundation](https://signpath.org/), whose free programme signs open
+source releases from a public build, and Windows will stop warning once it's
+approved. This page will say so when it happens.) What's on offer in the
+meantime, instead of a signature:
 
 - **The build is public.** Every release is built from its tag by
   [the release workflow](../.github/workflows/release.yml) on a GitHub-hosted
@@ -31,14 +33,14 @@ signature:
   them against the CDN copies ([notices](../THIRD-PARTY-NOTICES.md)).
 - **Or skip the binary entirely** and build from source below — same result.
 
-It isn't code-signed — a deliberate choice, not an oversight. Certificates are
-issued against a validated publisher identity, and this project publishes under
-a standalone name kept separate from its author's other accounts, so signing it
-properly means establishing that publisher first rather than borrowing an
-identity that isn't the project's. Since SmartScreen reputation accrues per
-certificate, signing under a stopgap name would only have to be undone later.
-Worth doing if downloads ever justify it. Meanwhile, SmartScreen's warning means
-"rarely downloaded", not "known bad".
+Why it wasn't signed from the start: commercial certificates are issued against a
+validated publisher identity, and this project publishes under a standalone name
+kept separate from its author's other accounts, so signing it properly meant
+establishing that publisher first rather than borrowing an identity that isn't
+the project's. SignPath Foundation's programme solves that the right way — the
+certificate is theirs, issued to open source projects that build in public.
+Until the approval lands, SmartScreen's warning means "rarely downloaded", not
+"known bad".
 
 ## What touches the network
 

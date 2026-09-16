@@ -14,7 +14,7 @@ Fair question for an unsigned 63 MB binary from an account you've never heard of
 (The **macOS build** answers it the traditional way: Developer ID-signed and
 notarized by Apple, so Gatekeeper vouches for it. The Windows build is unsigned
 **for now**: a code-signing application is with the
-[SignPath Foundation](https://signpath.org/), whose free programme signs open
+[SignPath Foundation](https://signpath.org/), whose free program signs open
 source releases from a public build, and Windows will stop warning once it's
 approved. This page will say so when it happens.) What's on offer in the
 meantime, instead of a signature:
@@ -37,7 +37,7 @@ Why it wasn't signed from the start: commercial certificates are issued against 
 validated publisher identity, and this project publishes under a standalone name
 kept separate from its author's other accounts, so signing it properly meant
 establishing that publisher first rather than borrowing an identity that isn't
-the project's. SignPath Foundation's programme solves that the right way — the
+the project's. SignPath Foundation's program solves that the right way — the
 certificate is theirs, issued to open source projects that build in public.
 Until the approval lands, SmartScreen's warning means "rarely downloaded", not
 "known bad".

@@ -222,6 +222,33 @@ try {
     [void](Invoke-ViewerCommand "capture $(Join-Path $outDir 'example-any-file.png')" 6)
     Write-Host '  wrote example-any-file.png'
 
+    # --- 5. example-groups.png -----------------------------------------------
+    # Last, because it rearranges the folder: three documents filed under one
+    # group through the app's own move command, two SQL files written straight
+    # into another, and the switcher showing the first group's tabs.
+    Write-Host 'Capturing groups…'
+    foreach ($name in 'caching-comparison.md', 'test-timings.html', 'request-flow.md') {
+        [void](Invoke-ViewerCommand "move $name | api-latency" 2)
+    }
+    $warehouse = Join-Path $watch 'warehouse'
+    New-Item -ItemType Directory -Force $warehouse | Out-Null
+    $stamp = (Get-Date).AddMinutes(-40)
+    foreach ($name in 'warehouse-procs.sql', 'warehouse-reports.sql') {
+        $dst = Join-Path $warehouse $name
+        Copy-Item (Join-Path $fixtures $name) $dst -Force
+        (Get-Item $dst).LastWriteTime = $stamp
+        $stamp = $stamp.AddMinutes(3)
+    }
+    Start-Sleep -Seconds 3
+    [void](Invoke-ViewerCommand 'group api-latency' 2)
+    [void](Invoke-ViewerCommand 'show api-latency/caching-comparison.md' 4)
+    if ($toggle.Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) { $toggle.Toggle() }
+    Start-Sleep -Milliseconds 800
+    [void](Invoke-ViewerCommand 'focus' 2)
+    [void][Shot]::SetCursorPos(0, 0)
+    Start-Sleep -Milliseconds 500
+    Save-WindowShot $handle (Join-Path $outDir 'example-groups.png')
+
     if (-not $KeepOpen) {
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 800

@@ -242,7 +242,7 @@ Tauri + WebKit; same folders, same behavior.
   (`.pdf`, audio, video).
 - **Claude can drive the viewer** — a file-based control channel
   (`%LOCALAPPDATA%\ArtifactViewer\command.txt` → `command-result.txt`) with
-  eight commands: `capture <png-path>` screenshots the current render (Claude
+  ten commands: `capture <png-path>` screenshots the current render (Claude
   can verify the chart it just wrote actually looks right), `show <file>`
   brings an artifact on screen, `scroll-to <heading|line|text>` jumps to a
   section, a source line range, or the first text match — and flash-highlights
@@ -252,7 +252,9 @@ Tauri + WebKit; same folders, same behavior.
   `pdf [pdf-path]` exports the current artifact (defaults to the same name
   beside the source; never prompts), `copy [file]` clipboards an artifact's
   source, `share [--move] [file]` puts one in the
-  [team folder](docs/GUIDE.md#team-folder-optional), and `focus [file]` raises the window —
+  [team folder](docs/GUIDE.md#team-folder-optional), `group [name]` switches the tab row to one
+  [group](#groups), `move [file] | <group>` files an artifact under one, and
+  `focus [file]` raises the window —
   optionally showing a file on the way — for when the viewer is behind your
   editor. Relaunching the exe won't do this: it starts a second instance,
   deliberately, so you can watch two folders at once.
@@ -261,6 +263,29 @@ Tauri + WebKit; same folders, same behavior.
   never gets interrupted)
 
 ![The viewer with the sidebar open: search box at the top, a greyed closed doc, the hover delete button, and a markdown outline beside the document](docs/examples/sidebar.png)
+
+### Groups
+
+*Windows only for now.*
+
+A subfolder of the watch folder is a group. Once one exists, a row of chips
+appears above the tabs — All, Ungrouped, then one per folder with its open-tab
+count — and picking one narrows the tab row to that project's documents. Nothing
+is stored anywhere else: filing an artifact under a project is just writing it
+into `claude_artifacts\<project>\`, so Claude can do it by choosing where it
+writes.
+
+- **Move a tab** with right-click → *Move to …*, which lists the existing groups
+  and *Move to new group…*. A move never overwrites: if a file of that name is
+  already there, nothing moves.
+- **A new artifact still comes on screen**, switching the view to its group
+  rather than arriving out of sight.
+- **The sidebar lists everything**, each row tagged with its group, so search and
+  the file list work across all of them.
+- **One level only.** Deeper folders and dot-folders aren't scanned, which is
+  where an HTML artifact's images belong (`.assets\`).
+
+![The group switcher above the tab row with the api-latency group selected, showing its three tabs; the sidebar lists every artifact with its group](docs/examples/example-groups.png)
 
 ## Getting started
 

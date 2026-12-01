@@ -71,6 +71,16 @@ path, then read the file it points to. The full tab list (every artifact with
 in their own row and are the ones I keep returning to, so prefer them when I
 refer to a document vaguely.
 
+**Groups (Windows only for now):** a subfolder of the watch folder is a group —
+`claude_artifacts\video-lab\reel.mp4` is in group `video-lab` — and the viewer
+shows one group's tabs at a time. File a project's deliverables together by
+writing them into a subfolder named for the project (one level only; deeper
+folders aren't scanned). Each `tabs.json` entry carries a `group` field, empty
+for files directly in the watch folder. A new artifact still comes on screen,
+switching the viewer to its group. Every supported file in a subfolder gets a
+tab, so keep an HTML artifact's images somewhere that isn't scanned: a
+dot-folder (`.assets\`) or a second level down.
+
 Each tab also carries an **`origin`**: `mine` or `team`. A `team` artifact came
 from a shared folder that colleagues also write to — **never overwrite or delete
 one**, and don't count them as my work when summarising what's in the viewer.
@@ -85,8 +95,17 @@ ok/error, detail). Commands:
   render, not the source) to the given path, or `capture.png` in the same folder
   if omitted. Use this to *see* what the user sees — e.g. to verify a chart or
   layout you just wrote actually renders correctly.
-- `show <file>` — bring an artifact on screen (bare filename resolves in the
-  watch folder; reopens a closed tab). Use when telling the user "see <file>".
+- `show <file>` — bring an artifact on screen (reopens a closed tab). Takes a
+  bare filename, which resolves in the watch folder first and then in any group,
+  or `group/file`. Use when telling the user "see <file>".
+- `group [name | all | ungrouped]` — **Windows only for now.** Switch the tab row
+  to one group; with no argument, report the current group and the others with
+  their open-tab counts.
+- `move [file] | <group>` — **Windows only for now.** File an artifact (the
+  current one if none is named) under a group, creating it if needed;
+  `ungrouped` moves it back to the watch folder. Never overwrites: a file of the
+  same name already in the group is an error and nothing moves. Use it when I
+  say "put this with the X stuff" — don't reorganise my tabs unasked.
 - `scroll-to <heading | #id | line[-line] | text>` — scroll the current artifact
   to a heading (case-insensitive substring), an anchor id, a source line or line
   range on code/log artifacts (`scroll-to 355-367`), or the first text match

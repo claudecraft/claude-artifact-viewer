@@ -18,8 +18,16 @@ namespace ArtifactViewer;
 /// </summary>
 public enum ArtifactOrigin { Mine, Team }
 
+/// <param name="Group">
+/// The immediate subfolder of the watch folder the file sits in, or "" for a file
+/// directly in it. A group is nothing more than that folder, so filing an artifact
+/// under a project is just writing it there.
+/// </param>
 public record FileEntry(string Path, string Name, DateTime LastWrite,
-                        ArtifactOrigin Origin = ArtifactOrigin.Mine);
+                        ArtifactOrigin Origin = ArtifactOrigin.Mine, string Group = "");
+
+/// <summary>A chip in the group switcher: "*" for everything, "" for ungrouped, else the folder name.</summary>
+public record GroupChip(string Key, string Label, int Count);
 
 /// <summary>
 /// A sidebar row. The search fields are null on an ordinary row and populated when
@@ -89,6 +97,17 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<FileEntry> _files = new();
     private readonly ObservableCollection<FileEntry> _pinnedFiles = new();
     private readonly ObservableCollection<FileEntry> _teamFiles = new();
+
+    // ---------- Groups ----------
+    // A group is an immediate subfolder of the watch folder. The main tab row shows
+    // one group at a time (or all of them); pinned and team rows are left alone.
+    private const string AllGroups = "*";   // not a legal folder name, so it can't collide with one
+    private const string Ungrouped = "";
+    private readonly ObservableCollection<GroupChip> _groupChips = new();
+    private string _group = AllGroups;
+    // Newest write seen so far among your own tabs: what tells a rescan that something
+    // new arrived, as opposed to a rescan that merely ran.
+    private DateTime _latestWrite = DateTime.MinValue;
 
     // Opt-in second watch folder — a folder shared with colleagues (Dropbox, a
     // network share). Null until set, and while it's null nothing about the app
@@ -383,6 +402,8 @@ public partial class MainWindow : Window
         TabStrip.ItemsSource = _files;
         PinnedStrip.ItemsSource = _pinnedFiles;
         TeamStrip.ItemsSource = _teamFiles;
+        GroupStrip.ItemsSource = _groupChips;
+        _group = LoadSetting("group") ?? AllGroups;
         SideList.ItemsSource = _allFiles;
         System.Windows.Interop.ComponentDispatcher.ThreadPreprocessMessage += OnThreadPreprocessMessage;
         Loaded += MainWindow_Loaded;
@@ -449,6 +470,7 @@ public partial class MainWindow : Window
         StartWatcher();
         StartCommandWatcher();
         UpdateTeamButton();
+        CloseExistingGroupFiles();
         Rescan(selectLatest: true);
 
         if (_initialFile is not null)
@@ -717,10 +739,14 @@ public partial class MainWindow : Window
         _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Rescan(selectLatest: false); };
 
+        // Subdirectories are groups, and DirectoryName catches one being renamed or
+        // removed. Only the first level is scanned; anything deeper costs a rescan
+        // that finds nothing new.
         _watcher = new FileSystemWatcher(_watchDir)
         {
-            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-            IncludeSubdirectories = false,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName
+                         | NotifyFilters.LastWrite | NotifyFilters.Size,
+            IncludeSubdirectories = true,
             EnableRaisingEvents = true
         };
         FileSystemEventHandler onChange = (_, _) => Dispatcher.Invoke(BumpDebounce);
@@ -772,7 +798,8 @@ public partial class MainWindow : Window
         _debounce.Start();
     }
 
-    private static List<FileEntry> ScanFolder(string dir, ArtifactOrigin origin, IgnoreList ignore) =>
+    private static List<FileEntry> ScanFolder(string dir, ArtifactOrigin origin, IgnoreList ignore,
+                                              string group = Ungrouped) =>
         Directory.EnumerateFiles(dir)
             .Where(f => SupportedExtensions.Contains(System.IO.Path.GetExtension(f).ToLowerInvariant()))
             // Filtered here rather than at display time so an ignored file is absent
@@ -781,12 +808,53 @@ public partial class MainWindow : Window
             .Where(f => !ignore.Ignores(System.IO.Path.GetFileName(f)))
             .Select(f => new FileInfo(f))
             .OrderBy(fi => fi.LastWriteTime)
-            .Select(fi => new FileEntry(fi.FullName, fi.Name, fi.LastWriteTime, origin))
+            .Select(fi => new FileEntry(fi.FullName, fi.Name, fi.LastWriteTime, origin, group))
             .ToList();
+
+    /// <summary>
+    /// The watch folder plus one level of subfolders, each subfolder a group. Hidden
+    /// and dot-folders are skipped, and the ignore list applies to folder names too —
+    /// so a folder of images belonging to an HTML artifact can be kept from opening
+    /// as tabs by adding its name to "ignore" in settings.json.
+    /// </summary>
+    private List<FileEntry> ScanWatchFolder()
+    {
+        var scanned = ScanFolder(_watchDir, ArtifactOrigin.Mine, _ignore);
+        foreach (var dir in new DirectoryInfo(_watchDir).EnumerateDirectories())
+        {
+            if (dir.Name.StartsWith('.') || dir.Attributes.HasFlag(FileAttributes.Hidden)
+                || _ignore.Ignores(dir.Name)) continue;
+            // One unreadable subfolder shouldn't cost the rest of the scan
+            try { scanned.AddRange(ScanFolder(dir.FullName, ArtifactOrigin.Mine, _ignore, dir.Name)); }
+            catch (Exception) { /* contributes nothing this pass */ }
+        }
+        return scanned;
+    }
+
+    /// <summary>
+    /// Subfolders were invisible before groups existed, so anything already sitting
+    /// in one — typically images or audio belonging to some artifact — would all
+    /// open as tabs at once the first time this version runs. Once only, those start
+    /// closed: still in the sidebar, one click from opening, and reopened like any
+    /// closed tab when rewritten.
+    /// </summary>
+    private void CloseExistingGroupFiles()
+    {
+        if (_watchDirFromArgs) return;          // a folder pointed at for one launch shows what's in it
+        if (LoadSetting("groupsSeeded") == "true") return;
+        SaveSetting("groupsSeeded", "true");
+        try
+        {
+            foreach (var f in ScanWatchFolder().Where(f => f.Group.Length > 0))
+                _closed.TryAdd(f.Path, f.LastWrite);
+            SaveClosed();
+        }
+        catch (Exception) { /* they open as tabs instead — a nuisance, not a failure */ }
+    }
 
     private void Rescan(bool selectLatest)
     {
-        var scanned = ScanFolder(_watchDir, ArtifactOrigin.Mine, _ignore);
+        var scanned = ScanWatchFolder();
         // A shared folder can be offline, syncing, or gone; it must never take the
         // main folder down with it, so it's scanned defensively and separately.
         if (_teamDir is not null)
@@ -815,6 +883,8 @@ public partial class MainWindow : Window
             // but only while it's actually configured, or unsetting it would discard
             // the closed and pinned state of everything that came from there.
             return PathEq(dir, _watchDir.TrimEnd('\\'))
+                // one level down: a file in a group
+                || PathEq(System.IO.Path.GetDirectoryName(dir) ?? "", _watchDir.TrimEnd('\\'))
                 || (_teamDir is not null && PathEq(dir, _teamDir.TrimEnd('\\')));
         }
 
@@ -848,9 +918,18 @@ public partial class MainWindow : Window
         var wasAtLatest = selectLatest
             || (!onPinned && !onTeam && (_files.Count == 0 || selectedPath == _files[^1].Path));
 
+        // Something new or rewritten since the last scan, as opposed to a rescan that
+        // merely ran — only that may pull the view into another group.
+        var arrived = mine.Count > 0 && mine[^1].LastWrite > _latestWrite;
+        if (arrived) _latestWrite = mine[^1].LastWrite;
+
+        // A group view lasts only while it has tabs to show (folder removed, files
+        // moved out or all closed): fall back to everything rather than an empty row.
+        if (_group != AllGroups && !mine.Any(InGroupView)) _group = AllGroups;
+
         _syncingSelection = true;
         _files.Clear();
-        foreach (var f in mine) _files.Add(f);
+        foreach (var f in mine.Where(InGroupView)) _files.Add(f);
         _pinnedFiles.Clear();
         foreach (var f in pinned) _pinnedFiles.Add(f);
         _teamFiles.Clear();
@@ -858,6 +937,7 @@ public partial class MainWindow : Window
         _syncingSelection = false;
         PinnedStrip.Visibility = _pinnedFiles.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         TeamStrip.Visibility = _teamFiles.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        RebuildGroupBar();
         RebuildSidebar();
         RefreshSearchAfterRescan();
 
@@ -883,6 +963,10 @@ public partial class MainWindow : Window
         var newest = _files.Count > 0 ? _files[^1]
                    : order.Count > 0 ? order[^1]
                    : allTabs[^1];
+        // A new artifact comes on screen whichever group it was written into —
+        // SelectEntry switches the view to its group rather than leaving it hidden.
+        // Not at startup, which reopens the group you were last in.
+        if (arrived && !selectLatest) newest = mine[^1];
         var target = wasAtLatest
             ? newest
             : allTabs.FirstOrDefault(f => PathEq(f.Path, selectedPath ?? "")) ?? newest;
@@ -922,6 +1006,8 @@ public partial class MainWindow : Window
                 // So an assistant reading this can tell whose artifact it is — and be
                 // told to leave the team ones alone
                 origin = f.Origin == ArtifactOrigin.Team ? "team" : "mine",
+                // Subfolder of the watch folder it is filed under; "" when ungrouped
+                group = f.Group,
                 current = string.Equals(f.Path, _renderedPath, StringComparison.OrdinalIgnoreCase)
             });
             File.WriteAllText(System.IO.Path.Combine(_appDataDir, "tabs.json"),
@@ -932,7 +1018,8 @@ public partial class MainWindow : Window
 
     // ---------- Control channel (Claude Code drives the viewer via command.txt) ----------
     // Write "capture [png-path]" | "show <file>" | "scroll-to <heading|#id|line[-line]|text>" |
-    // "find <text>" | "pdf [pdf-path]" | "copy [file]" | "share [--move] [file]" | "focus [file]" to
+    // "find <text>" | "pdf [pdf-path]" | "copy [file]" | "share [--move] [file]" | "focus [file]" |
+    // "group [name|all|ungrouped]" | "move [file] | <group>" to
     // %LOCALAPPDATA%\ArtifactViewer\command.txt; the outcome lands in command-result.txt.
 
     private void StartCommandWatcher()
@@ -993,8 +1080,10 @@ public partial class MainWindow : Window
                         "share" => CmdShare(arg),
                         "find" => await CmdFind(arg),
                         "focus" => CmdFocus(arg),
+                        "group" => CmdGroup(arg),
+                        "move" => CmdMove(arg),
                         _ => throw new InvalidOperationException(
-                            $"unknown command '{verb}' (capture | show | scroll-to | find | pdf | copy | share | focus)")
+                            $"unknown command '{verb}' (capture | show | scroll-to | find | pdf | copy | share | focus | group | move)")
                     };
                 }
                 catch (Exception ex)
@@ -1200,28 +1289,82 @@ public partial class MainWindow : Window
         return $"{_allFiles.Count} file{(_allFiles.Count == 1 ? "" : "s")}, {scope}: {string.Join(", ", listed)}{more}";
     }
 
+    /// <summary>
+    /// Finds the artifact a command names: a full path, "group/file" relative to the
+    /// watch folder, or a bare filename. A bare name means the watch folder itself
+    /// first, then the newest of your own artifacts by that name in any group, then
+    /// the team folder.
+    /// </summary>
+    private FileEntry ResolveArtifact(string arg)
+    {
+        FileEntry? ByPath(string path) => _scanned.FirstOrDefault(f => PathEq(f.Path, path));
+        bool Named(FileEntry f) => string.Equals(f.Name, arg, StringComparison.OrdinalIgnoreCase);
+
+        FileEntry? entry = null;
+        try
+        {
+            entry = ByPath(System.IO.Path.GetFullPath(arg, _watchDir));
+            // A relative path used to resolve against the process's working folder
+            if (arg.Contains('\\') || arg.Contains('/')) entry ??= ByPath(System.IO.Path.GetFullPath(arg));
+        }
+        catch (Exception) { /* not a usable path — it may still be a name */ }
+
+        return entry
+            ?? _scanned.LastOrDefault(f => Named(f) && f.Origin == ArtifactOrigin.Mine)
+            ?? _scanned.FirstOrDefault(Named)
+            ?? throw new InvalidOperationException($"no artifact named '{arg}' in {_watchDir}");
+    }
+
     private string CmdShow(string arg)
     {
         if (string.IsNullOrEmpty(arg)) throw new InvalidOperationException("show needs a file name");
-        var wanted = arg.Contains('\\') || arg.Contains('/')
-            ? System.IO.Path.GetFullPath(arg)
-            : System.IO.Path.Combine(_watchDir, arg);
-        var entry = _scanned.FirstOrDefault(f => string.Equals(f.Path, wanted, StringComparison.OrdinalIgnoreCase))
-                 ?? _scanned.FirstOrDefault(f => string.Equals(f.Name, arg, StringComparison.OrdinalIgnoreCase));
-        if (entry is null) throw new InvalidOperationException($"no artifact named '{arg}' in {_watchDir}");
+        var entry = ResolveArtifact(arg);
 
         if (_closed.Remove(entry.Path))
         {
             SaveClosed();
-            var row = entry.Origin == ArtifactOrigin.Team ? _teamFiles : _files;
-            var i = 0;
-            while (i < row.Count && row[i].LastWrite <= entry.LastWrite) i++;
-            row.Insert(i, entry);
-            if (entry.Origin == ArtifactOrigin.Team) TeamStrip.Visibility = Visibility.Visible;
-            RebuildSidebar();
+            Reopen(entry);
         }
         SelectEntry(entry.Path);
         return entry.Path;
+    }
+
+    /// <summary>
+    /// "group [name|all|ungrouped]" — switches the tab row to one group. With no
+    /// argument it changes nothing and reports the current group and the others.
+    /// </summary>
+    private string CmdGroup(string arg)
+    {
+        var chips = GroupChips();
+        string Describe(GroupChip c) => $"{c.Label.ToLowerInvariant()} ({c.Count})";
+
+        if (string.IsNullOrEmpty(arg))
+            return $"current: {Describe(chips.FirstOrDefault(c => SameGroup(c.Key, _group)) ?? chips[0])}; groups: {string.Join(", ", chips.Select(Describe))}";
+
+        var chip = chips.FirstOrDefault(c => string.Equals(c.Label, arg, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException(
+                $"no group named '{arg}' with open tabs (groups: {string.Join(", ", chips.Select(Describe))})");
+        ShowGroup(chip.Key);
+        return Describe(chip);
+    }
+
+    /// <summary>
+    /// "move [file] | &lt;group&gt;" — files an artifact (the current one when none is
+    /// named) under a group, creating it if need be; "ungrouped" moves it back to
+    /// the watch folder itself. Same action as the tab menu's.
+    /// </summary>
+    private string CmdMove(string arg)
+    {
+        var bar = arg.LastIndexOf('|');
+        if (bar < 0) throw new InvalidOperationException("move needs a file and a group: move <file> | <group>");
+        var file = arg[..bar].Trim().Trim('"');
+        var group = arg[(bar + 1)..].Trim().Trim('"');
+
+        var entry = file.Length > 0
+            ? ResolveArtifact(file)
+            : _scanned.FirstOrDefault(f => PathEq(f.Path, _renderedPath ?? ""))
+              ?? throw new InvalidOperationException("nothing rendered yet");
+        return MoveToGroup(entry, group);
     }
 
     /// <summary>
@@ -2306,6 +2449,14 @@ const rangeFor = (t, s, e) => {
     /// <summary>Selects an artifact in whichever row holds it, clearing the others.</summary>
     private void SelectEntry(string path)
     {
+        // In a group that isn't the one showing: switch to it rather than leave it hidden
+        if (!AllTabs.Any(f => PathEq(f.Path, path)))
+        {
+            var hidden = MineOpen.FirstOrDefault(f => PathEq(f.Path, path));
+            if (hidden is null) return;
+            SetGroup(hidden.Group);
+        }
+
         var pinnedMatch = _pinnedFiles.FirstOrDefault(f => PathEq(f.Path, path));
         var openMatch = _files.FirstOrDefault(f => PathEq(f.Path, path));
         var teamMatch = _teamFiles.FirstOrDefault(f => PathEq(f.Path, path));
@@ -2406,15 +2557,28 @@ const rangeFor = (t, s, e) => {
             // Clicking a greyed (closed) doc reopens its tab
             _closed.Remove(item.Entry.Path);
             SaveClosed();
-            // Reopen into the row the artifact belongs to, not always the main one
-            var row = item.Entry.Origin == ArtifactOrigin.Team ? _teamFiles : _files;
-            var i = 0;
-            while (i < row.Count && row[i].LastWrite <= item.Entry.LastWrite) i++;
-            row.Insert(i, item.Entry);
-            if (item.Entry.Origin == ArtifactOrigin.Team) TeamStrip.Visibility = Visibility.Visible;
-            RebuildSidebar();
+            Reopen(item.Entry);
         }
         SelectEntry(item.Entry.Path);
+    }
+
+    /// <summary>
+    /// Puts a just-reopened artifact's tab back into the row it belongs to, in date
+    /// order. One in a group that isn't showing gets no tab here: selecting it
+    /// switches the view to its group, which fills the row.
+    /// </summary>
+    private void Reopen(FileEntry entry)
+    {
+        var row = entry.Origin == ArtifactOrigin.Team ? _teamFiles : _files;
+        if (entry.Origin == ArtifactOrigin.Team || InGroupView(entry))
+        {
+            var i = 0;
+            while (i < row.Count && row[i].LastWrite <= entry.LastWrite) i++;
+            row.Insert(i, entry);
+        }
+        if (entry.Origin == ArtifactOrigin.Team) TeamStrip.Visibility = Visibility.Visible;
+        RebuildGroupBar();
+        RebuildSidebar();
     }
 
     /// <summary>
@@ -2499,6 +2663,9 @@ const rangeFor = (t, s, e) => {
 
         PinnedStrip.Visibility = _pinnedFiles.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         TeamStrip.Visibility = _teamFiles.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        // Closing a group's last tab leaves nothing to show there — back to everything
+        if (_group != AllGroups && _files.Count == 0) SetGroup(AllGroups);
+        else RebuildGroupBar();
         RebuildSidebar();
 
         var remaining = AllTabs;
@@ -2539,6 +2706,202 @@ const rangeFor = (t, s, e) => {
             copyItem.Header = CanCopyImage(entry.Path) ? "Copy image" : "Copy contents";
             copyItem.IsEnabled = CanCopyText(entry.Path) || CanCopyImage(entry.Path);
         }
+
+        // "Move to …" entries, rebuilt each time because the groups come and go.
+        // Listed inline after their separator rather than in a submenu: a submenu's
+        // popup takes the system's light menu colours, not this menu's.
+        foreach (var stale in menu.Items.OfType<MenuItem>().Where(m => m.Tag is MoveTarget).ToList())
+            menu.Items.Remove(stale);
+        var moveSeparator = menu.Items.OfType<Separator>().FirstOrDefault(s => (s.Tag as string) == "move");
+        if (moveSeparator is null) return;
+        // A team artifact isn't yours to file
+        moveSeparator.Visibility = entry.Origin == ArtifactOrigin.Team ? Visibility.Collapsed : Visibility.Visible;
+        if (entry.Origin == ArtifactOrigin.Team) return;
+
+        var at = menu.Items.IndexOf(moveSeparator) + 1;
+        var targets = _scanned.Where(f => f.Origin == ArtifactOrigin.Mine && f.Group.Length > 0)
+            .Select(f => f.Group)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g, StringComparer.OrdinalIgnoreCase)
+            .Prepend(Ungrouped)
+            .Where(g => !string.Equals(g, entry.Group, StringComparison.OrdinalIgnoreCase))
+            .Select(g => new MoveTarget(g))
+            .Append(new MoveTarget(null));
+        foreach (var target in targets)
+        {
+            var item = new MenuItem
+            {
+                // An underscore in a header is an access-key marker unless doubled
+                Header = target.Group is null ? "Move to new group…"
+                       : $"Move to {GroupLabel(target.Group).Replace("_", "__")}",
+                Tag = target
+            };
+            item.Click += TabMove_Click;
+            menu.Items.Insert(at++, item);
+        }
+    }
+
+    // ---------- Groups ----------
+
+    /// <summary>Where a "Move to …" menu entry sends the tab; null asks for a new group's name.</summary>
+    private sealed record MoveTarget(string? Group);
+
+    private static string GroupLabel(string group) =>
+        group == AllGroups ? "All" : group == Ungrouped ? "Ungrouped" : group;
+
+    /// <summary>Your own open, unpinned artifacts across every group: what the main row draws from.</summary>
+    private IEnumerable<FileEntry> MineOpen => _scanned.Where(f =>
+        f.Origin == ArtifactOrigin.Mine && !_closed.ContainsKey(f.Path) && !IsPinned(f.Path));
+
+    // Folder names, so case doesn't distinguish them
+    private static bool SameGroup(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private bool InGroupView(FileEntry f) => _group == AllGroups || SameGroup(f.Group, _group);
+
+    /// <summary>
+    /// All, Ungrouped, then each group by name, with open-tab counts. A group with no
+    /// open tabs gets no chip — a folder of closed files isn't somewhere to switch to.
+    /// </summary>
+    private List<GroupChip> GroupChips()
+    {
+        var mine = MineOpen.ToList();
+        var chips = new List<GroupChip> { new(AllGroups, GroupLabel(AllGroups), mine.Count) };
+        var loose = mine.Count(f => f.Group.Length == 0);
+        if (loose > 0 || _group == Ungrouped) chips.Add(new(Ungrouped, GroupLabel(Ungrouped), loose));
+        chips.AddRange(mine.Where(f => f.Group.Length > 0)
+            .GroupBy(f => f.Group, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new GroupChip(g.First().Group, g.First().Group, g.Count())));
+        return chips;
+    }
+
+    /// <summary>Redraws the switcher. It stays hidden until a group exists, so a flat folder looks as it always did.</summary>
+    private void RebuildGroupBar()
+    {
+        var chips = GroupChips();
+        _syncingSelection = true;
+        _groupChips.Clear();
+        foreach (var chip in chips) _groupChips.Add(chip);
+        GroupStrip.SelectedItem = chips.FirstOrDefault(c => SameGroup(c.Key, _group));
+        _syncingSelection = false;
+        GroupStrip.Visibility = chips.Any(c => c.Key.Length > 0 && c.Key != AllGroups)
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Points the main row at a group and remembers it; selection is the caller's business.</summary>
+    private void SetGroup(string group)
+    {
+        if (_group != group) SaveSetting("group", group);
+        _group = group;
+
+        var selected = TabStrip.SelectedItem as FileEntry;
+        _syncingSelection = true;
+        _files.Clear();
+        foreach (var f in MineOpen.Where(InGroupView)) _files.Add(f);
+        // Still in view after the switch (group → All): it stays selected, silently,
+        // since it's already what's rendered
+        if (selected is not null && _files.Contains(selected)) TabStrip.SelectedItem = selected;
+        _syncingSelection = false;
+
+        RebuildGroupBar();
+        UpdateNavButtons();
+    }
+
+    /// <summary>Switches group as the user does: lands on its newest tab unless what's showing is still in view.</summary>
+    private void ShowGroup(string group)
+    {
+        SetGroup(group);
+        if (CurrentEntry is null && _files.Count > 0) SelectEntry(_files[^1].Path);
+    }
+
+    private void GroupStrip_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingSelection) return;
+        if (GroupStrip.SelectedItem is GroupChip chip) ShowGroup(chip.Key);
+    }
+
+    /// <summary>
+    /// Moves an artifact into a group's subfolder, creating it if need be, or back to
+    /// the watch folder for "ungrouped". Never overwrites: a file of that name already
+    /// there is reported and nothing moves. Pinned and closed state follow the file.
+    /// The view stays where it is, so a row of tabs can be filed one after another.
+    /// </summary>
+    private string MoveToGroup(FileEntry entry, string group)
+    {
+        group = group.Trim();
+        if (string.Equals(group, "ungrouped", StringComparison.OrdinalIgnoreCase)) group = Ungrouped;
+        if (entry.Origin == ArtifactOrigin.Team)
+            throw new InvalidOperationException("team artifacts can't be moved into a group");
+        if (group.Length > 0 && (group.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0
+                || group.StartsWith('.') || group.EndsWith('.')
+                || string.Equals(group, "all", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException($"'{group}' can't be used as a group name");
+        if (string.Equals(group, entry.Group, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"'{entry.Name}' is already in {GroupLabel(entry.Group)}");
+
+        var dir = group.Length == 0 ? _watchDir : System.IO.Path.Combine(_watchDir, group);
+        var dst = System.IO.Path.Combine(dir, entry.Name);
+        if (File.Exists(dst))
+            throw new InvalidOperationException($"'{entry.Name}' already exists in {GroupLabel(group)} — not moved");
+
+        Directory.CreateDirectory(dir);
+        File.Move(entry.Path, dst);   // no overwrite: throws if a file appeared there meanwhile
+
+        var pin = _pinnedPaths.FindIndex(p => PathEq(p, entry.Path));
+        if (pin >= 0) { _pinnedPaths[pin] = dst; SavePinned(); }
+        if (_closed.Remove(entry.Path, out var closedAt)) { _closed[dst] = closedAt; SaveClosed(); }
+
+        var wasCurrent = PathEq(CurrentEntry?.Path ?? "", entry.Path);
+        Rescan(selectLatest: false);
+        // Keep it showing where it's still in view (All, or the pinned row); otherwise
+        // the rescan has already landed on a neighbour and the view stays put
+        if (wasCurrent && AllTabs.Any(f => PathEq(f.Path, dst))) SelectEntry(dst);
+        return dst;
+    }
+
+    private void TabMove_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not MenuItem { Tag: MoveTarget target, DataContext: FileEntry entry }) return;
+
+        var group = target.Group ?? PromptForGroupName();
+        if (group is null) return;
+        try
+        {
+            MoveToGroup(entry, group);
+            TxtDate.Text = $"moved → {GroupLabel(group.Trim())}";
+        }
+        catch (Exception ex) { TxtDate.Text = $"move failed: {ex.Message}"; }
+    }
+
+    /// <summary>A one-field dialog in the app's own colours; null when cancelled or left empty.</summary>
+    private string? PromptForGroupName()
+    {
+        var box = new TextBox
+        {
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1C, 0x1C, 0x1C)),
+            Foreground = System.Windows.Media.Brushes.Gainsboro,
+            CaretBrush = System.Windows.Media.Brushes.Gainsboro,
+            BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x3F, 0x3F, 0x46)),
+            Padding = new Thickness(7, 5, 7, 5), FontSize = 13, MinWidth = 260
+        };
+        var ok = new Button { Content = "Move", IsDefault = true, Style = (Style)FindResource("NavButton"), FontSize = 12 };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, Style = (Style)FindResource("NavButton"), FontSize = 12 };
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 10, 0, 0), Children = { cancel, ok }
+        };
+        var dlg = new Window
+        {
+            Title = "New group", Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+            Background = Background,
+            Content = new StackPanel { Margin = new Thickness(14), Children = { box, buttons } }
+        };
+        ok.Click += (_, _) => dlg.DialogResult = true;
+        dlg.Loaded += (_, _) => box.Focus();
+        return dlg.ShowDialog() == true && box.Text.Trim().Length > 0 ? box.Text.Trim() : null;
     }
 
     private void TabPin_Click(object sender, RoutedEventArgs e)
@@ -2836,7 +3199,7 @@ const rangeFor = (t, s, e) => {
             // Served from a cache file via its own virtual host: a real https origin
             // (NavigateToString's about:blank origin breaks dynamic ESM imports like mermaid)
             var rendered = System.IO.Path.Combine(_renderDir, "current.html");
-            await File.WriteAllTextAsync(rendered, Renderers.BuildMarkdownHtml(text));
+            await File.WriteAllTextAsync(rendered, Renderers.InGroup(Renderers.BuildMarkdownHtml(text), entry.Group, entry.Origin == ArtifactOrigin.Team));
             if (gen != _showGeneration) return;
             url = $"https://{Renderers.RenderHost}/current.html?v={v}";
         }
@@ -2846,7 +3209,7 @@ const rangeFor = (t, s, e) => {
             if (gen != _showGeneration) return;
             if (text is null) { ShowUnreadable(entry); return; }
             var rendered = System.IO.Path.Combine(_renderDir, "current.html");
-            await File.WriteAllTextAsync(rendered, Renderers.BuildNotebookHtml(text));
+            await File.WriteAllTextAsync(rendered, Renderers.InGroup(Renderers.BuildNotebookHtml(text), entry.Group, entry.Origin == ArtifactOrigin.Team));
             if (gen != _showGeneration) return;
             url = $"https://{Renderers.RenderHost}/current.html?v={v}";
         }
@@ -2903,7 +3266,7 @@ const rangeFor = (t, s, e) => {
             // field. Framing it in a page of our own centres it on the document
             // background and fits it to the window (vector, so scaling costs nothing).
             var page = System.IO.Path.Combine(_renderDir, "svg.html");
-            await File.WriteAllTextAsync(page, Renderers.BuildSvgHtml(Uri.EscapeDataString(entry.Name), v));
+            await File.WriteAllTextAsync(page, Renderers.BuildSvgHtml(UrlPath(entry), v));
             if (gen != _showGeneration) return;
             url = $"https://{Renderers.RenderHost}/svg.html?v={v}";
         }
@@ -2912,7 +3275,7 @@ const rangeFor = (t, s, e) => {
             // Served through the virtual host so Chromium handles it natively
             // (PDF viewer, images, media playback, HTML with relative asset paths, etc.)
             var host = entry.Origin == ArtifactOrigin.Team ? Renderers.TeamHost : Renderers.VirtualHost;
-            url = $"https://{host}/{Uri.EscapeDataString(entry.Name)}";
+            url = $"https://{host}/{UrlPath(entry)}";
         }
 
         // Rendering something means the empty state is over. Set here rather than at
@@ -2940,6 +3303,10 @@ const rangeFor = (t, s, e) => {
     /// with the previous document left rendered, so the title bar and the state files
     /// keep describing what is actually on screen.
     /// </summary>
+    /// <summary>An artifact's path under its virtual host: the name, behind its group's folder if it has one.</summary>
+    private static string UrlPath(FileEntry entry) =>
+        (entry.Group.Length == 0 ? "" : Uri.EscapeDataString(entry.Group) + "/") + Uri.EscapeDataString(entry.Name);
+
     private void ShowUnreadable(FileEntry entry) => TxtDate.Text = $"could not read {entry.Name}";
 
     private static async Task<bool> CopyWithRetry(string src, string dst)

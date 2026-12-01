@@ -31,6 +31,20 @@ internal static class Renderers
     /// <summary>Serves the render cache folder: the generated pages and the vendored mermaid/highlight.js.</summary>
     internal const string RenderHost = "render.viewer";
 
+    /// <summary>
+    /// Re-bases a generated page onto the folder its document lives in, so relative
+    /// images and links resolve beside it: the team folder's host for a team document,
+    /// and the group's subfolder for a grouped one.
+    /// </summary>
+    internal static string InGroup(string html, string group, bool team) {
+        var host = team ? TeamHost : VirtualHost;
+        if (!team && group.Length == 0) {
+            return html;
+        }
+        var folder = group.Length == 0 ? "" : Uri.EscapeDataString(group) + "/";
+        return html.Replace($"<base href=\"https://{VirtualHost}/\">", $"<base href=\"https://{host}/{folder}\">");
+    }
+
     private static readonly MarkdownPipeline MarkdownPipeline =
         new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
 

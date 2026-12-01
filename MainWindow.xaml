@@ -86,6 +86,8 @@
                         <MenuItem Tag="copy" Header="Copy contents" Click="TabCopy_Click"/>
                         <MenuItem Tag="reveal" Header="Show in Explorer" Click="TabReveal_Click"/>
                         <MenuItem Header="Export to PDF…" Click="TabExportPdf_Click"/>
+                        <!-- "Move to <group>" entries are inserted after this at open time -->
+                        <Separator Tag="move"/>
                         <Separator/>
                         <MenuItem Header="Close tab" Click="TabClose_Click"/>
                         <MenuItem Header="Close other tabs" Click="TabCloseOthers_Click"/>
@@ -150,6 +152,33 @@
                 </Button>
             </StackPanel>
         </DataTemplate>
+
+        <!-- Group chip: a pill rather than a tab, so the switcher reads as a filter
+             on the rows below it and not as a fourth row of documents -->
+        <Style x:Key="GroupChipStyle" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="#9A9A9A"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bg" Background="#2D2D30" CornerRadius="9"
+                                Padding="9,2,9,3" Margin="0,0,5,0">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="#3A3A3A"/>
+                                <Setter Property="Foreground" Value="#D4D4D4"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="#0E639C"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <!-- File tab -->
         <Style x:Key="TabItemStyle" TargetType="ListBoxItem">
@@ -399,8 +428,23 @@
                                     </StackPanel.Style>
                                     <TextBlock Text="{Binding Entry.Name}" Foreground="#D4D4D4" FontSize="12"
                                                TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding Entry.LastWrite, StringFormat='MMM d, h:mm:ss tt'}"
-                                               Foreground="#7A7A7A" FontSize="10" Margin="0,2,0,0"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                        <!-- Which group it's filed under; absent when ungrouped -->
+                                        <TextBlock Text="{Binding Entry.Group, StringFormat='{}{0} · '}"
+                                                   Foreground="#5B9BC4" FontSize="10">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Entry.Group}" Value="">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Entry.LastWrite, StringFormat='MMM d, h:mm:ss tt'}"
+                                                   Foreground="#7A7A7A" FontSize="10"/>
+                                    </StackPanel>
                                     <!-- The matching line, when this row is a content hit. The
                                          same amber the in-document flash uses, so a search
                                          result and the thing it lands you on read as one act. -->
@@ -480,14 +524,40 @@
                  sidebar run from the toolbar to the bottom, as a sidebar should. -->
             <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>   <!-- group switcher -->
                     <RowDefinition Height="Auto"/>   <!-- pinned tabs -->
                     <RowDefinition Height="Auto"/>   <!-- team tabs -->
                     <RowDefinition Height="Auto"/>   <!-- tabs -->
                     <RowDefinition Height="*"/>      <!-- viewer -->
                 </Grid.RowDefinitions>
 
+                <!-- Group switcher: one chip per subfolder of the watch folder, filtering
+                     the main tab row. Hidden until a group exists, so a flat folder
+                     looks exactly as it did before groups. -->
+                <ListBox x:Name="GroupStrip" Grid.Row="0" Background="#1E1E1E" BorderThickness="0,0,0,1"
+                         BorderBrush="#333" Padding="6,4,6,4" Visibility="Collapsed"
+                         ItemContainerStyle="{StaticResource GroupChipStyle}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         SelectionChanged="GroupStrip_SelectionChanged">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Label}" FontSize="11"/>
+                                <TextBlock Text="{Binding Count}" FontSize="10" Opacity="0.6"
+                                           Margin="6,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
                 <!-- Pinned row: hidden until something is pinned, like VS -->
-                <ListBox x:Name="PinnedStrip" Grid.Row="0" Background="#232323" BorderThickness="0,0,0,1"
+                <ListBox x:Name="PinnedStrip" Grid.Row="1" Background="#232323" BorderThickness="0,0,0,1"
                          BorderBrush="#333" Visibility="Collapsed"
                          ItemContainerStyle="{StaticResource TabItemStyle}"
                          ItemTemplate="{StaticResource TabTemplate}"
@@ -505,7 +575,7 @@
                      strip so a colleague writing a file can't take the view off what
                      you're reading, and can't wander into your ◀ ▶ history. Hidden
                      entirely until a team folder is set and has something in it. -->
-                <ListBox x:Name="TeamStrip" Grid.Row="1" Background="#26211A" BorderThickness="0,0,0,1"
+                <ListBox x:Name="TeamStrip" Grid.Row="2" Background="#26211A" BorderThickness="0,0,0,1"
                          BorderBrush="#4A3D28" Visibility="Collapsed"
                          ItemContainerStyle="{StaticResource TabItemStyle}"
                          ItemTemplate="{StaticResource TabTemplate}"
@@ -520,7 +590,7 @@
                 </ListBox>
 
                 <!-- Tab strip: one tab per file, oldest → newest -->
-                <ListBox x:Name="TabStrip" Grid.Row="2" Background="#1E1E1E" BorderThickness="0"
+                <ListBox x:Name="TabStrip" Grid.Row="3" Background="#1E1E1E" BorderThickness="0"
                          ItemContainerStyle="{StaticResource TabItemStyle}"
                          ItemTemplate="{StaticResource TabTemplate}"
                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
@@ -533,7 +603,7 @@
                     </ListBox.ItemsPanel>
                 </ListBox>
 
-                <Border Grid.Row="3" Background="#1E1E1E">
+                <Border Grid.Row="4" Background="#1E1E1E">
                     <Grid>
                         <TextBlock x:Name="TxtEmpty" Foreground="#6A6A6A" FontSize="14"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"

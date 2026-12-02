@@ -32,18 +32,44 @@ internal static class Renderers
     internal const string RenderHost = "render.viewer";
 
     /// <summary>
-    /// Re-bases a generated page onto the folder its document lives in, so relative
-    /// images and links resolve beside it: the team folder's host for a team document,
-    /// and the group's subfolder for a grouped one.
+    /// Re-bases a generated page onto the folder its document really lives in, so
+    /// relative images and links resolve beside it: a group's subfolder, the team
+    /// folder's host, or the host mapped to an outside file's own folder. Always the
+    /// file's location, never a group it is only tagged into.
     /// </summary>
-    internal static string InGroup(string html, string group, bool team) {
-        var host = team ? TeamHost : VirtualHost;
-        if (!team && group.Length == 0) {
+    /// <param name="folderUrl">The folder's URL, ending in a slash.</param>
+    internal static string WithBase(string html, string folderUrl) {
+        var original = $"<base href=\"https://{VirtualHost}/\">";
+        if (folderUrl == $"https://{VirtualHost}/") {
             return html;
         }
-        var folder = group.Length == 0 ? "" : Uri.EscapeDataString(group) + "/";
-        return html.Replace($"<base href=\"https://{VirtualHost}/\">", $"<base href=\"https://{host}/{folder}\">");
+        return html.Replace(original, $"<base href=\"{folderUrl}\">");
     }
+
+    /// <summary>
+    /// Stands in for a file tagged into a group that isn't where it was: offline,
+    /// renamed or deleted. Says so and where it was last seen, rather than leaving the
+    /// previous document on screen under this tab's name.
+    /// </summary>
+    internal static string BuildMissingHtml(string name, string path, string groups) => $$"""
+        <!doctype html><html><head><meta charset="utf-8"><style>
+          :root { color-scheme: dark; }
+          body { background: #1e1e1e; color: #b8b8b8; font: 14px/1.6 system-ui, sans-serif;
+                 display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+          .box { max-width: 640px; padding: 24px; }
+          h1 { font-size: 17px; color: #d4d4d4; font-weight: 600; margin: 0 0 10px; }
+          code { color: #9cdcfe; word-break: break-all; }
+          p { margin: 8px 0; }
+        </style></head><body><div class="box">
+          <h1>{{System.Net.WebUtility.HtmlEncode(name)}} isn't there</h1>
+          <p>It's tagged into <b>{{System.Net.WebUtility.HtmlEncode(groups)}}</b>, but nothing is at its last known path:</p>
+          <p><code>{{System.Net.WebUtility.HtmlEncode(path)}}</code></p>
+          <p>The drive may be offline, or the file renamed or deleted. It reappears here when the file does.
+             To drop it, right-click its tab and remove it from the group.</p>
+        </div>
+        <script>chrome.webview.postMessage('render-done');</script>
+        </body></html>
+        """;
 
     private static readonly MarkdownPipeline MarkdownPipeline =
         new MarkdownPipelineBuilder().UseAdvancedExtensions().Build();
@@ -942,7 +968,8 @@ internal static class Renderers
     /// image (cross-origin from the artifacts host, which is fine for display), so
     /// script inside a dropped SVG stays inert.
     /// </summary>
-    internal static string BuildSvgHtml(string escapedName, long ticks) => $$"""
+    /// <param name="fileUrl">The file's URL under whichever host serves its folder, already escaped.</param>
+    internal static string BuildSvgHtml(string fileUrl, long ticks) => $$"""
         <!doctype html><html><head><meta charset="utf-8"><style>
           :root { color-scheme: dark; }
           html, body { height: 100%; margin: 0; }
@@ -960,7 +987,7 @@ internal static class Renderers
             document.body.innerHTML = '<div class="err">Could not render this SVG.</div>';
             done();
           });
-          art.src = 'https://{{VirtualHost}}/{{escapedName}}?v={{ticks}}';
+          art.src = '{{fileUrl}}?v={{ticks}}';
         </script></body></html>
         """;
 

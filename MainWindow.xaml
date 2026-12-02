@@ -86,7 +86,8 @@
                         <MenuItem Tag="copy" Header="Copy contents" Click="TabCopy_Click"/>
                         <MenuItem Tag="reveal" Header="Show in Explorer" Click="TabReveal_Click"/>
                         <MenuItem Header="Export to PDF…" Click="TabExportPdf_Click"/>
-                        <!-- "Move to <group>" entries are inserted after this at open time -->
+                        <!-- The group entries (where it is, Move to, Add to group, Remove
+                             from, Move file to) are inserted after this at open time -->
                         <Separator Tag="move"/>
                         <Separator/>
                         <MenuItem Header="Close tab" Click="TabClose_Click"/>
@@ -113,7 +114,35 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <TextBlock Text="{Binding Name}" FontSize="12" VerticalAlignment="Center"/>
+                <!-- Outside both folders, here because it was tagged into a group -->
+                <TextBlock Text="&#x2197;" FontSize="10" Foreground="#7FA7C9"
+                           VerticalAlignment="Center" Margin="0,0,5,0"
+                           ToolTip="From outside the watch folder, tagged into a group">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Origin}" Value="External">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <!-- A tagged file that isn't at its path stays, greyed, until it's back or untagged -->
+                <TextBlock Text="{Binding Name}" FontSize="12" VerticalAlignment="Center" ToolTip="{Binding Path}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Missing}" Value="True">
+                                    <Setter Property="Opacity" Value="0.45"/>
+                                    <Setter Property="FontStyle" Value="Italic"/>
+                                    <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <Button Click="TabClose_Click" ToolTip="Close (hides until rewritten)"
                         Content="&#x2715;" FontSize="9" Margin="7,0,0,0" Padding="3,1"
                         VerticalAlignment="Center" Cursor="Hand">
@@ -423,26 +452,29 @@
                                                 <DataTrigger Binding="{Binding IsClosed}" Value="True">
                                                     <Setter Property="Opacity" Value="0.4"/>
                                                 </DataTrigger>
+                                                <DataTrigger Binding="{Binding Entry.Missing}" Value="True">
+                                                    <Setter Property="Opacity" Value="0.4"/>
+                                                </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </StackPanel.Style>
                                     <TextBlock Text="{Binding Entry.Name}" Foreground="#D4D4D4" FontSize="12"
-                                               TextTrimming="CharacterEllipsis"/>
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Entry.Path}"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                        <!-- Which group it's filed under; absent when ungrouped -->
-                                        <TextBlock Text="{Binding Entry.Group, StringFormat='{}{0} · '}"
+                                        <!-- Every group it's in, folder group first; absent when none -->
+                                        <TextBlock Text="{Binding Entry.Groups, StringFormat='{}{0} · '}"
                                                    Foreground="#5B9BC4" FontSize="10">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Entry.Group}" Value="">
+                                                        <DataTrigger Binding="{Binding Entry.Groups}" Value="">
                                                             <Setter Property="Visibility" Value="Collapsed"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <TextBlock Text="{Binding Entry.LastWrite, StringFormat='MMM d, h:mm:ss tt'}"
+                                        <TextBlock Text="{Binding Entry.When}"
                                                    Foreground="#7A7A7A" FontSize="10"/>
                                     </StackPanel>
                                     <!-- The matching line, when this row is a content hit. The
@@ -505,6 +537,11 @@
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                                     <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                                <!-- After the hover trigger, so it wins: a file from outside
+                                                     your folders is only tagged in, never the viewer's to delete -->
+                                                <DataTrigger Binding="{Binding Entry.Origin}" Value="External">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>

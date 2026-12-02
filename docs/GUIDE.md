@@ -6,6 +6,7 @@ artifacts in it, and how it's put together. Back to the [README](../README.md).
 - [Finding one again](#finding-one-again)
 - [Long markdown documents](#long-markdown-documents)
 - [Long SQL scripts](#long-sql-scripts)
+- [Groups without moving files](#groups-without-moving-files)
 - [Team folder (optional)](#team-folder-optional)
 - [Ignored files](#ignored-files)
 - [Implementation notes](#implementation-notes)
@@ -93,6 +94,48 @@ reconstructed. Its companion
 all-procedures case that shows prefix stripping — one script can't demonstrate
 both, since the prefix common to every object in a mixed-kind script is nothing.
 
+## Groups without moving files
+
+*Windows only for now.*
+
+The first version of groups had one mechanism: a group was a subfolder, and
+filing a tab meant moving its file there. That's still how new work is best
+filed. Claude writes `claude_artifacts\q3-review\findings.md` and it's in
+`q3-review` with no further step. It falls down for anything that already
+exists, though. Moving a file changes its path, and a path is what every link to
+it holds: a notes vault that links to `claude_artifacts\findings.md` by full path
+breaks the moment the file is filed away. It also meant a file could only be in
+one group, and nothing outside the watch folder could be in a group at all.
+
+So *Move to …* now **tags** instead. The file stays put and `.groups.json`
+records the membership (format in the [README](../README.md#groups)). In
+practice:
+
+- **Filing an existing tab** is right-click → *Move to q3-review*. Nothing on
+  disk moves, so nothing linking to it breaks. *Add to group…* puts it in another
+  group as well; *Remove from q3-review* takes it out of one.
+- **A file in a group's folder is in that group however it's tagged.** The menu
+  marks that group *(folder)* and offers no *Remove from* for it, because
+  only *Move file to …* can take it out, and that changes the path.
+- **Bringing in a file from outside**, such as the planning note in your vault
+  that this project keeps referring to, is a job for Claude:
+  `move C:\notes\Projects.md | q3-review`. It turns up in the group marked ↗,
+  re-renders when you edit it in your notes app, and is never offered for
+  deletion. Its relative images resolve beside it, in its own folder. HTML from
+  outside renders with scripts off ([why](TRUST.md#files-tagged-in-from-elsewhere)).
+- **A team artifact can be tagged too.** The tag lives in *your* `.groups.json`,
+  so colleagues don't see your grouping. While its group is showing, it moves
+  from the team row into the main row, so it's never on screen twice.
+- **When an outside file disappears** (a network drive offline, the file renamed
+  or deleted), its tab stays in the group, greyed and struck through. Opening it
+  says where it was last seen. It comes back by itself when the file does.
+  Remove it from the group if it's gone for good. Renames *inside* the watch
+  folder are followed, folders included. Renames outside it can't be told apart
+  from an editor's save-by-rename, so they aren't followed.
+- **Each outside file is watched individually**, up to 50. Past that they still
+  show and still refresh whenever anything else triggers a rescan, just not on
+  their own; the `tag`/`move` result says when a file is over the cap.
+
 ## Team folder *(optional)*
 
 Point the viewer at a second folder that you and colleagues both sync — a
@@ -123,7 +166,8 @@ Once set:
 - **Claude can share too**: `share [--move] [file]` through the control channel.
   It copies unless told otherwise, because an assistant asked to share something
   shouldn't quietly empty your own folder. `tabs.json` gains an `origin` field
-  (`mine` / `team`), so you can also tell it to leave team artifacts alone.
+  (`mine` / `team`, or `external` for a file tagged in from elsewhere), so you
+  can also tell it to leave team artifacts alone.
 
 A caveat worth stating plainly: a team folder is the first thing that puts files
 **other people wrote** into your viewer, and it's served as a browsable origin
@@ -190,4 +234,14 @@ folder produces them.
 - CSV/TSV is parsed in C# rather than in the page; it previously loaded SheetJS
   (860 KB) from a CDN to split commas.
 - Closed-tab state lives in `%LOCALAPPDATA%\ArtifactViewer\closed-tabs.json`.
+- Group tags live in `.groups.json` in the watch folder rather than beside the
+  settings, so they travel with the folder. The viewer writes it atomically
+  (temp file, then replace), re-reads it whenever its text changes, and skips it
+  in every scan whatever the ignore settings say.
+- Setting `ARTIFACTVIEWER_DATA_DIR` before launch moves everything that would go
+  in `%LOCALAPPDATA%\ArtifactViewer` (settings, tab state, the render cache,
+  the WebView2 profile and the control channel) to that folder. Pass a folder as
+  the launch argument as well and you have a second instance that shares nothing
+  with the first, which is how to try a build without disturbing the copy you
+  use every day.
 

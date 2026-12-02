@@ -242,7 +242,7 @@ Tauri + WebKit; same folders, same behavior.
   (`.pdf`, audio, video).
 - **Claude can drive the viewer** — a file-based control channel
   (`%LOCALAPPDATA%\ArtifactViewer\command.txt` → `command-result.txt`) with
-  ten commands: `capture <png-path>` screenshots the current render (Claude
+  twelve commands: `capture <png-path>` screenshots the current render (Claude
   can verify the chart it just wrote actually looks right), `show <file>`
   brings an artifact on screen, `scroll-to <heading|line|text>` jumps to a
   section, a source line range, or the first text match — and flash-highlights
@@ -253,7 +253,9 @@ Tauri + WebKit; same folders, same behavior.
   beside the source; never prompts), `copy [file]` clipboards an artifact's
   source, `share [--move] [file]` puts one in the
   [team folder](docs/GUIDE.md#team-folder-optional), `group [name]` switches the tab row to one
-  [group](#groups), `move [file] | <group>` files an artifact under one, and
+  [group](#groups), `move [file] | <group>` puts an artifact in one without
+  moving the file (`tag` / `untag` add and remove one more; `move --file`
+  moves the file itself), and
   `focus [file]` raises the window —
   optionally showing a file on the way — for when the viewer is behind your
   editor. Relaunching the exe won't do this: it starts a second instance,
@@ -268,22 +270,67 @@ Tauri + WebKit; same folders, same behavior.
 
 *Windows only for now.*
 
-A subfolder of the watch folder is a group. Once one exists, a row of chips
-appears above the tabs — All, Ungrouped, then one per folder with its open-tab
-count — and picking one narrows the tab row to that project's documents. Nothing
-is stored anywhere else: filing an artifact under a project is just writing it
-into `claude_artifacts\<project>\`, so Claude can do it by choosing where it
-writes.
+A group is a set of tabs you can switch to as a unit — one project's documents.
+Once one exists, a row of chips appears above the tabs (All, Ungrouped, then one
+per group with its open-tab count) and picking one narrows the tab row to that
+group.
 
-- **Move a tab** with right-click → *Move to …*, which lists the existing groups
-  and *Move to new group…*. A move never overwrites: if a file of that name is
-  already there, nothing moves.
+A file gets into a group two ways, and can be in several groups at once:
+
+- **By folder.** A subfolder of the watch folder is a group. Anything written
+  into `claude_artifacts\<project>\` joins it automatically, so Claude can file
+  a deliverable just by choosing where it writes.
+- **By tag.** Right-click a tab → *Move to …* puts it in a group **without moving
+  the file**: its path stays the same, so notes and documents that link to it by
+  full path keep working. A tagged file can also be in more groups (*Add to
+  group…*) and comes out of one with *Remove from &lt;group&gt;*.
+
+Tags can take in files from **anywhere**, not just the watch folder: a note in
+your notes vault, or an artifact in the team folder. Claude does this with
+`move C:\notes\Projects.md | planning`. An outside file shows in its groups'
+views and in All, marked ↗, live-reloads when it's edited, and never gets a
+delete button. If it goes missing (offline drive, renamed, deleted), its tab
+stays in the group, greyed out with its last known path, until it comes back or
+you remove it. Outside HTML renders with its scripts switched off: see
+[TRUST.md](docs/TRUST.md#the-watch-folder-is-trusted-space).
+
+- **Moving the file itself** is still there as *Move file to …* (only for
+  your own files in the watch folder). It's the one that changes the path, so
+  it's the one that breaks links. It never overwrites: if a file of that name
+  is already there, nothing moves.
+- **Folder membership is the file's location**, so the only way out of a folder
+  group is *Move file to …*. The menu says which of a tab's groups come from its
+  folder, and offers no *Remove from* for that one.
+- **A tag and a folder with the same name are the same group** (case doesn't
+  matter). Group names follow folder-name rules, and `all`, `ungrouped` and `*`
+  are reserved.
 - **A new artifact still comes on screen**, switching the view to its group
   rather than arriving out of sight.
-- **The sidebar lists everything**, each row tagged with its group, so search and
+- **The sidebar lists everything**, each row showing its groups, so search and
   the file list work across all of them.
-- **One level only.** Deeper folders and dot-folders aren't scanned, which is
-  where an HTML artifact's images belong (`.assets\`).
+- **One folder level only.** Deeper folders and dot-folders aren't scanned,
+  which is where an HTML artifact's images belong (`.assets\`). A file down
+  there can still be tagged into a group.
+
+Tags live in `.groups.json` in the watch folder. It's plain JSON, safe to edit by
+hand, and picked up as soon as it's saved:
+
+```json
+{
+  "version": 1,
+  "tags": {
+    "api-latency-report.md": ["api-latency", "q3-review"],
+    "video-lab/reel-notes.md": ["q3-review"],
+    "C:\\notes\\Projects.md": ["planning"]
+  }
+}
+```
+
+Keys are paths relative to the watch folder (forward slashes) for files inside
+it, so the folder can be moved, and absolute paths for anything else. The
+viewer keeps it current as files are renamed inside the watch folder, and drops
+entries for files deleted from it. It doesn't follow renames outside the watch
+folder: those entries go grey instead.
 
 ![The group switcher above the tab row with the api-latency group selected, showing its three tabs; the sidebar lists every artifact with its group](docs/examples/example-groups.png)
 
@@ -375,10 +422,11 @@ Silicon and Intel. Its folders live where a Mac expects them: the watch folder
 at `~/Documents/claude_artifacts`, settings and the control channel in
 `~/Library/Application Support/ArtifactViewer/`.
 
-Four things added to the Windows build in 1.7.0 haven't been ported yet: folder
-search, `F3` match stepping, the markdown outline, and the sync-litter ignore
-list — along with the `find` control verb the first of those adds. Everything
-else behaves the same on both. Linux is the remaining
+Things added to the Windows build in 1.7.0 and 1.8.0 haven't been ported yet:
+folder search, `F3` match stepping, the markdown outline, the sync-litter ignore
+list, and groups (folder groups and tags) — along with the `find`, `group`,
+`move`, `tag` and `untag` control verbs they add. Everything else behaves the
+same on both. Linux is the remaining
 not-done-yet, and the Tauri rewrite is most of the way there.
 
 ## License

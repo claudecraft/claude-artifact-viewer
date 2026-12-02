@@ -73,3 +73,25 @@ Per-file origins and sandboxed notebook output would close this, at the cost of
 breaking the CDN-using dashboards that are a core use case, so it stays a
 documented boundary rather than a code restriction.
 
+### Files tagged in from elsewhere
+
+[Groups](../README.md#groups) can take in files from outside the watch folder by
+tagging them: a note from a notes vault, a document from some other folder. Those
+are **not** trusted space, so the boundary is drawn in code:
+
+- **Outside HTML renders with scripts switched off.** It shows as a static page;
+  nothing in it runs. The team folder is the exception: its HTML runs as it
+  always has, under the [team folder caveat](GUIDE.md#team-folder-optional).
+- **Each outside folder gets an origin of its own**, mapped only when a file from
+  it is first shown, so relative images and links in an outside note resolve
+  beside it. That origin can't read the watch folder, and with scripts off
+  nothing on it could try.
+- **Markdown, notebooks and everything else render as normal**, in the viewer's
+  own render origin, as they do for the watch folder. One difference from a
+  dashboard: a notebook's `text/html` output is still injected as-is, so a
+  notebook from somewhere you don't trust deserves the same care as one dropped
+  into the watch folder.
+
+Tagging a file never moves, rewrites or deletes it. The viewer reads it to render
+it and watches it for changes, and that's all.
+

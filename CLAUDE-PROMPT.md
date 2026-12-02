@@ -33,7 +33,13 @@ no other action needed. If the app isn't running, launch it first:
 On macOS the same contract applies with these paths: watch folder
 `~/Documents/claude_artifacts`, state and control files in
 `~/Library/Application Support/ArtifactViewer/` (`settings.json`,
-`current.txt`, `tabs.json`, `command.txt`, `command-result.txt`).
+`current.txt`, `tabs.json`, `command.txt`, `command-result.txt`). Groups and
+tags haven't been ported to macOS yet.
+
+On Windows, an instance started with the environment variable
+`ARTIFACTVIEWER_DATA_DIR` set keeps its state and control files in that folder
+instead of `%LOCALAPPDATA%\ArtifactViewer`, so drive it through the
+`command.txt` there.
 
 **Supported formats:**
 - **Markdown** (`.md`) — GitHub-style rendering with syntax-highlighted code
@@ -71,21 +77,38 @@ path, then read the file it points to. The full tab list (every artifact with
 in their own row and are the ones I keep returning to, so prefer them when I
 refer to a document vaguely.
 
-**Groups (Windows only for now):** a subfolder of the watch folder is a group —
-`claude_artifacts\video-lab\reel.mp4` is in group `video-lab` — and the viewer
-shows one group's tabs at a time. File a project's deliverables together by
-writing them into a subfolder named for the project (one level only; deeper
-folders aren't scanned). Each `tabs.json` entry carries a `group` field, empty
-for files directly in the watch folder. A new artifact still comes on screen,
-switching the viewer to its group. Every supported file in a subfolder gets a
-tab, so keep an HTML artifact's images somewhere that isn't scanned: a
-dot-folder (`.assets\`) or a second level down.
+**Groups (Windows only for now):** the viewer shows one group's tabs at a time,
+and a file can be in several groups. It gets into one two ways:
+- **By folder:** a subfolder of the watch folder is a group —
+  `claude_artifacts\video-lab\reel.mp4` is in group `video-lab`. File a new
+  project's deliverables together by writing them into a subfolder named for the
+  project (one level only; deeper folders aren't scanned). A new artifact still
+  comes on screen, switching the viewer to its group. Every supported file in a
+  subfolder gets a tab, so keep an HTML artifact's images somewhere that isn't
+  scanned: a dot-folder (`.assets\`) or a second level down.
+- **By tag:** `move`/`tag` (below) put an *existing* file into a group without
+  moving it. **`move` no longer changes a file's path**, so it's safe on files
+  that notes or documents link to. Tags can also bring in files from outside the
+  watch folder, by full path: a vault note, a team artifact.
 
-Each tab also carries an **`origin`**: `mine` or `team`. A `team` artifact came
-from a shared folder that colleagues also write to — **never overwrite or delete
-one**, and don't count them as my work when summarising what's in the viewer.
-Write new artifacts into my own watch folder and use `share` to send a copy over,
-rather than writing into the team folder directly.
+Each `tabs.json` entry carries `groups` (every group it's in, folder group first)
+and `group` (just the folder group, empty if none). Tags are stored in
+`.groups.json` in the watch folder: `{ "version": 1, "tags": { "<path>": ["group", …] } }`,
+keyed by path relative to the watch folder with forward slashes, or by absolute
+path for files outside it. Prefer the commands, but a hand edit is picked up as
+soon as it's saved (if it doesn't parse, the viewer keeps the old tags and the
+`group` command says why).
+
+Each tab also carries an **`origin`**: `mine`, `team` or `external`. A `team`
+artifact came from a shared folder that colleagues also write to — **never
+overwrite or delete one**, and don't count them as my work when summarising
+what's in the viewer. Write new artifacts into my own watch folder and use
+`share` to send a copy over, rather than writing into the team folder directly.
+An `external` file is outside both folders and is only in the viewer because it
+was tagged into a group: it's my file, but not an artifact — don't move, rename
+or delete it to tidy the viewer. `missing: true` means a tagged file isn't at its
+path any more (offline, renamed, deleted); it stays greyed in its group until it
+comes back or is untagged.
 
 **Driving the viewer (control channel):** write a single line to
 `%LOCALAPPDATA%\ArtifactViewer\command.txt`; the viewer executes it, deletes the
@@ -97,15 +120,28 @@ ok/error, detail). Commands:
   layout you just wrote actually renders correctly.
 - `show <file>` — bring an artifact on screen (reopens a closed tab). Takes a
   bare filename, which resolves in the watch folder first and then in any group,
-  or `group/file`. Use when telling the user "see <file>".
+  or `group/file`, or a full path (which is how to show a tagged outside file).
+  Use when telling the user "see <file>".
 - `group [name | all | ungrouped]` — **Windows only for now.** Switch the tab row
   to one group; with no argument, report the current group and the others with
   their open-tab counts.
-- `move [file] | <group>` — **Windows only for now.** File an artifact (the
-  current one if none is named) under a group, creating it if needed;
-  `ungrouped` moves it back to the watch folder. Never overwrites: a file of the
-  same name already in the group is an error and nothing moves. Use it when I
-  say "put this with the X stuff" — don't reorganise my tabs unasked.
+- `move [file] | <group>` — **Windows only for now.** Put a file (the current one
+  if none is named) in exactly that group, creating it if needed, by tagging it:
+  **the file stays where it is**, so links to it keep working. It leaves any
+  other tagged groups; a folder group it has stays, since that's its location.
+  `ungrouped` clears its tags. The file can be a bare name, `group/file`, or a
+  full path to any file the viewer can render, inside the watch folder or not.
+  Use it when I say "put this with the X stuff" — don't reorganise my tabs
+  unasked.
+- `tag [file] | <group>` / `untag [file] | <group>` — **Windows only for now.**
+  Add a file to one more group, keeping the others, or take it out of one tagged
+  group. `untag` can't take a file out of its folder group: only moving the file
+  does that, and the error says so.
+- `move --file [file] | <group>` — **Windows only for now.** The physical move:
+  the file itself goes into the group's subfolder (`ungrouped`: back to the watch
+  folder), so **its path changes and links to it break**. Only for my own files
+  directly in the watch folder or a group folder; never overwrites. Use it only
+  when I ask for the file to be moved.
 - `scroll-to <heading | #id | line[-line] | text>` — scroll the current artifact
   to a heading (case-insensitive substring), an anchor id, a source line or line
   range on code/log artifacts (`scroll-to 355-367`), or the first text match

@@ -8,6 +8,47 @@ Entries for 1.0.0 through 1.4.0 are transcribed from their annotated git tags.
 1.5.0 and 1.6.0 were tagged without notes and are reconstructed from their
 commits, which is why they read a little thinner than the rest.
 
+## 1.8.0
+
+**Groups.** A row of chips above the tabs (All, Ungrouped, then one per group
+with its open-tab count) narrows the tab row to one project's documents. A file
+gets into a group two ways, and can be in several at once:
+
+- **By folder.** A subfolder of the watch folder is a group, so anything written
+  into `claude_artifacts\<project>\` joins it automatically. Relative links and
+  images in a grouped document resolve beside it.
+- **By tag.** Right-click a tab → *Move to …* puts it in a group **without moving
+  the file**, so every link to it keeps working. *Add to group…* adds another
+  group and *Remove from …* takes it out of one. Tags are kept in `.groups.json`
+  in the watch folder, plain JSON that's safe to edit by hand and picked up as soon
+  as it's saved.
+
+**Tags reach outside the watch folder.** A note in your notes vault, or an
+artifact in the team folder, can be tagged into a group by full path. It shows
+in that group marked ↗ and live-reloads when edited. If it goes missing (an
+offline drive, a rename, a delete), its tab stays in the group, greyed with its
+last known path, until it's back or untagged. HTML from outside the watch and
+team folders renders with **scripts switched off**: see
+[TRUST.md](docs/TRUST.md#files-tagged-in-from-elsewhere).
+
+**Moving the file itself** is still available as *Move file to …*. It's the one
+that changes a path, and it never overwrites.
+
+**For Claude:** `group [name | all | ungrouped]` switches the view.
+`move [file] | <group>` tags a file into exactly that group, and the file stays
+where it is. `tag` / `untag` add and remove one group, and
+`move --file [file] | <group>` is the physical move. `tabs.json` entries gain
+`groups` (every group, folder group first), `group` (the folder group) and
+`missing`, and `origin` can now be `external`. Windows only for now; the macOS
+build hasn't been ported.
+
+**A second, separate instance.** Set `ARTIFACTVIEWER_DATA_DIR` before launching
+and settings, tab state and the control channel live in that folder instead of
+`%LOCALAPPDATA%\ArtifactViewer`, so a test copy can't disturb the one you use.
+
+**Fixed: SVGs from the team folder** were looked up in your own watch folder,
+and didn't render.
+
 ## 1.7.0
 
 **Search the whole folder.** The sidebar has a box at the top. It narrows the

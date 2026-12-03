@@ -179,6 +179,9 @@ pub fn rescan(app: &AppHandle, select_latest: bool) {
             .unwrap_or(newest)
     };
 
+    // An active search re-greps the folder it was describing
+    crate::folder_search::refresh_after_rescan(app, &mut t);
+
     // If the selection is unchanged but the file was rewritten, force a re-render.
     if !path_eq(t.selection.as_deref().unwrap_or(""), &target.path) {
         select_entry(app, &mut t, &target.path.clone());
@@ -454,6 +457,10 @@ struct SidebarVm {
     is_closed: bool,
     last_write_ms: i64,
     current: bool,
+    /// The matching line, when this row is a content hit.
+    snippet: Option<String>,
+    /// "line 12 · 3 matches", alongside the snippet.
+    hit_label: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -472,6 +479,8 @@ struct ViewModel {
     next_enabled: bool,
     always_on_top: bool,
     empty: bool,
+    query: String,
+    search_status: String,
 }
 
 /// tabs.json rows — exact field names are a contract with Claude Code.
@@ -525,20 +534,24 @@ pub fn emit_state(app: &AppHandle, t: &TabsState) {
         format!("{} / {}", at + 1, order.len())
     };
 
+    let rows = crate::folder_search::visible_rows(t);
     let vm = ViewModel {
         pinned: t.pinned_row.iter().map(tab_vm).collect(),
         team: t.team_row.iter().map(tab_vm).collect(),
         main: t.main_row.iter().map(tab_vm).collect(),
-        sidebar: t
-            .scanned
+        sidebar: rows
             .iter()
-            .map(|f| SidebarVm {
-                name: f.name.clone(),
-                path: f.path.clone(),
-                origin: origin_str(f.origin),
-                is_closed: t.closed_at(&f.path).is_some(),
-                last_write_ms: f.last_write.timestamp_millis(),
-                current: t.selection.as_deref().is_some_and(|s| path_eq(s, &f.path)),
+            .map(|r| SidebarVm {
+                name: r.entry.name.clone(),
+                path: r.entry.path.clone(),
+                origin: origin_str(r.entry.origin),
+                is_closed: r.closed,
+                last_write_ms: r.entry.last_write.timestamp_millis(),
+                current: t.selection.as_deref().is_some_and(|s| path_eq(s, &r.entry.path)),
+                snippet: r.hit.as_ref().map(|h| h.snippet.clone()),
+                hit_label: r.hit.as_ref().map(|h| {
+                    if h.count > 1 { format!("line {} · {} matches", h.line, h.count) } else { format!("line {}", h.line) }
+                }),
             })
             .collect(),
         title: t.title.clone(),
@@ -550,6 +563,8 @@ pub fn emit_state(app: &AppHandle, t: &TabsState) {
         next_enabled: (at >= 0 && at < order.len() as i64 - 1) || off_order,
         always_on_top: t.always_on_top,
         empty: t.all_tabs().is_empty(),
+        query: t.query.clone(),
+        search_status: crate::folder_search::status_line(t, rows.len()),
     };
     let _ = app.emit("view-model", &vm);
 

@@ -6,6 +6,7 @@ mod capture;
 #[path = "capture_other.rs"]
 mod capture;
 mod commands;
+mod folder_search;
 mod ignore;
 mod control;
 mod menu;
@@ -16,6 +17,7 @@ mod pdf;
 mod pdf;
 mod protocol;
 mod scanner;
+mod search;
 mod seed;
 mod settings;
 mod show;
@@ -148,6 +150,35 @@ fn parse_cli() -> Cli {
     cli
 }
 
+fn home_dir() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE")) // a Windows dev box
+        .map(PathBuf::from)
+        .expect("HOME not set")
+}
+
+/// Where settings, tab state, the render cache and the control channel live:
+/// ~/Library/Application Support/ArtifactViewer (the contract with Claude Code,
+/// same layout as %LOCALAPPDATA%\ArtifactViewer on Windows), unless
+/// ARTIFACTVIEWER_DATA_DIR names another folder. The override gives a second
+/// instance a state and control channel of its own (a test copy, or a demo),
+/// so it can't read or rewrite the first one's settings, tabs.json or
+/// command.txt. An unusable override falls back to the normal place.
+fn resolve_app_data_dir(home: &Path) -> PathBuf {
+    let default = home.join("Library/Application Support/ArtifactViewer");
+    let custom = std::env::var_os("ARTIFACTVIEWER_DATA_DIR")
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(|p| if p.is_absolute() { p } else { std::env::current_dir().unwrap_or_default().join(p) });
+    if let Some(dir) = custom {
+        if std::fs::create_dir_all(&dir).is_ok() {
+            return dir;
+        }
+    }
+    let _ = std::fs::create_dir_all(&default);
+    default
+}
+
 fn resolve_watch_dir(app_data: &Path, home: &Path, cli: &Cli) -> PathBuf {
     if let Some(w) = &cli.watch_override {
         return w.clone();
@@ -218,6 +249,9 @@ pub fn run() {
             commands::trash_file,
             commands::toggle_always_on_top,
             commands::tab_context,
+            commands::set_query,
+            commands::search_enter,
+            commands::step_find,
         ])
         // Drops over either webview import into the watch folder — wry's
         // native drag-drop interception replaces both Windows paths (the WPF
@@ -229,10 +263,8 @@ pub fn run() {
             scanner::import_files(webview.app_handle(), paths);
         })
         .setup(|app| {
-            let home = PathBuf::from(std::env::var("HOME").expect("HOME not set"));
-            // Contract with Claude Code: same layout as %LOCALAPPDATA%\ArtifactViewer on Windows.
-            let app_data = home.join("Library/Application Support/ArtifactViewer");
-            std::fs::create_dir_all(&app_data)?;
+            let home = home_dir();
+            let app_data = resolve_app_data_dir(&home);
 
             let cli = parse_cli();
             let watch = resolve_watch_dir(&app_data, &home, &cli);
@@ -288,7 +320,7 @@ pub fn run() {
             let _content = window.add_child(
                 WebviewBuilder::new(
                     "content",
-                    WebviewUrl::External("render://localhost/empty".parse().unwrap()),
+                    WebviewUrl::External(format!("{}/empty", protocol::origin(protocol::Host::Render)).parse().unwrap()),
                 )
                 // Load-finished doubles as the nav signal for native renders
                 // (images, PDFs, raw HTML) and as the zoom-reapply hook.

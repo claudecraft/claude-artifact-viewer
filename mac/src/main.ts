@@ -22,6 +22,8 @@ interface SidebarVm {
   isClosed: boolean;
   lastWriteMs: number;
   current: boolean;
+  snippet: string | null;
+  hitLabel: string | null;
 }
 
 interface ViewModel {
@@ -38,6 +40,8 @@ interface ViewModel {
   nextEnabled: boolean;
   alwaysOnTop: boolean;
   empty: boolean;
+  query: string;
+  searchStatus: string;
 }
 
 const el = (id: string) => document.getElementById(id)!;
@@ -54,7 +58,11 @@ const tb = {
   keep: el("btn-keep") as HTMLButtonElement,
   float: el("btn-float") as HTMLButtonElement,
 };
-const sideList = el("sidebar");
+const sidebarEl = el("sidebar");
+const sideList = el("side-list");
+const search = el("search") as HTMLInputElement;
+const searchClear = el("search-clear") as HTMLButtonElement;
+const searchStatus = el("search-status");
 const strips = {
   pinned: el("strip-pinned"),
   team: el("strip-team"),
@@ -123,6 +131,15 @@ function makeSideRow(item: SidebarVm): HTMLElement {
   date.className = "side-date";
   date.textContent = formatWrite(item.lastWriteMs);
   text.append(name, date);
+  if (item.snippet !== null) {
+    const snip = document.createElement("div");
+    snip.className = "side-snippet";
+    snip.textContent = item.snippet;
+    const hit = document.createElement("div");
+    hit.className = "side-hit";
+    hit.textContent = item.hitLabel ?? "";
+    text.append(snip, hit);
+  }
   row.appendChild(text);
   const trash = document.createElement("button");
   trash.className = "side-trash";
@@ -159,6 +176,14 @@ function render() {
   strips.main.replaceChildren(...vm.main.map(makeTab));
 
   sideList.replaceChildren(...vm.sidebar.map(makeSideRow));
+  // Rust is the source of truth for the query (the `find` verb sets it too),
+  // but never overwrite what's being typed.
+  if (document.activeElement !== search && search.value.trim() !== vm.query) {
+    search.value = vm.query;
+  }
+  searchClear.hidden = search.value.length === 0;
+  searchStatus.hidden = vm.searchStatus === "";
+  searchStatus.textContent = vm.searchStatus;
 
   const selected = document.querySelector(".tab.selected");
   if (selected) selected.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -179,12 +204,45 @@ function probe() {
 
 function toggleSidebar() {
   sidebarOpen = !sidebarOpen;
-  sideList.hidden = !sidebarOpen;
+  sidebarEl.hidden = !sidebarOpen;
   tb.sidebar.classList.toggle("on", sidebarOpen);
   probe();
 }
 
 tb.sidebar.addEventListener("click", toggleSidebar);
+
+// ---- Folder search ----
+function sendQuery() {
+  searchClear.hidden = search.value.length === 0;
+  invoke("set_query", { query: search.value }).catch(() => {});
+}
+function clearSearch() {
+  search.value = "";
+  sendQuery();
+  search.focus();
+}
+search.addEventListener("input", sendQuery);
+searchClear.addEventListener("click", clearSearch);
+search.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    clearSearch();
+  } else if (e.key === "Enter") {
+    // Enter takes the top row; once on a result it walks the matches, then the
+    // next file. Shift reverses. The key that got you here keeps you moving.
+    e.preventDefault();
+    invoke("search_enter", { backwards: e.shiftKey }).catch(() => {});
+  }
+});
+function showSearch(query: string | null, focus: boolean) {
+  if (!sidebarOpen) toggleSidebar();
+  if (query !== null) search.value = query;
+  searchClear.hidden = search.value.length === 0;
+  if (focus) {
+    search.focus();
+    search.select();
+  }
+}
 tb.prev.addEventListener("click", () => invoke("step_nav", { delta: -1 }).catch(() => {}));
 tb.next.addEventListener("click", () => invoke("step_nav", { delta: 1 }).catch(() => {}));
 tb.share.addEventListener("click", () => invoke("share_copy").catch(() => {}));
@@ -243,6 +301,10 @@ Promise.all([
     render();
   }),
   listen("toggle-sidebar", () => toggleSidebar()),
+  listen("show-search", (e) => {
+    const p = e.payload as { query: string | null; focus: boolean };
+    showSearch(p.query, p.focus);
+  }),
   listen("update-available", (e) => {
     const u = e.payload as { version: string };
     bannerMsg.textContent = `Version ${u.version} is available.`;

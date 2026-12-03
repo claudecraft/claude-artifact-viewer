@@ -32,7 +32,17 @@
       <button id="update-dismiss" title="Dismiss">&#x2715;</button>
     </div>
     <div id="row2">
-      <aside id="sidebar" hidden></aside>
+      <aside id="sidebar" hidden>
+        <!-- One box for both halves: names filter on every keystroke, and after a
+             pause it also searches inside the files. -->
+        <div id="search-wrap">
+          <input id="search" type="text" placeholder="Filter or search…"
+                 spellcheck="false" autocomplete="off" />
+          <button id="search-clear" hidden title="Clear (Esc)">&#x2715;</button>
+        </div>
+        <div id="search-status" hidden></div>
+        <div id="side-list"></div>
+      </aside>
       <div id="column">
         <div id="strip-pinned" class="strip" hidden></div>
         <div id="strip-team" class="strip" hidden></div>

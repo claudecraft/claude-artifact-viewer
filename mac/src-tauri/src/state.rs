@@ -79,6 +79,12 @@ pub struct TabsState {
     /// message ("kept → …", errors) that stays until the next render replaces it.
     pub status: String,
     pub always_on_top: bool,
+    /// What's in the sidebar's search box (trimmed); empty = no filter.
+    pub query: String,
+    /// Content hits for `query`, one per file. Empty until the search finishes.
+    pub hits: Vec<crate::search::SearchHit>,
+    /// A content search for `query` is queued or running.
+    pub search_running: bool,
 }
 
 impl TabsState {

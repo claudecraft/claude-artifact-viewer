@@ -11,6 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::commands;
 use crate::control;
 use crate::pdf;
+use crate::folder_search;
 use crate::scanner;
 use crate::state::Tabs;
 use crate::zoom;
@@ -63,6 +64,11 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
         .copy()
         .paste()
         .select_all()
+        .separator()
+        // Folder search: the Mac spelling of Windows' Ctrl+F and F3 / Shift+F3
+        .item(&item(app, "find-folder", "Find in Folder…", &["CmdOrCtrl+F", "CmdOrCtrl+KeyF"])?)
+        .item(&item(app, "find-next", "Find Next", &["CmdOrCtrl+G", "CmdOrCtrl+KeyG"])?)
+        .item(&item(app, "find-prev", "Find Previous", &["CmdOrCtrl+Shift+G", "CmdOrCtrl+Shift+KeyG"])?)
         .build()?;
     let view = SubmenuBuilder::new(app, "View")
         .item(&item(app, "zoom-in", "Zoom In", &["CmdOrCtrl+=", "CmdOrCtrl+Equal"])?)
@@ -99,6 +105,9 @@ pub fn install(app: &tauri::App) -> tauri::Result<()> {
             "toggle-sidebar" => {
                 let _ = app.emit("toggle-sidebar", ());
             }
+            "find-folder" => folder_search::show_search(app, None, true),
+            "find-next" => folder_search::step(app, 1),
+            "find-prev" => folder_search::step(app, -1),
             "go-older" => scanner::step(app, -1),
             "go-newer" => scanner::step(app, 1),
             "float-on-top" => commands::do_toggle_float(app),

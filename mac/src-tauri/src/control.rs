@@ -2,7 +2,7 @@
 //! of StartCommandWatcher / ProcessCommandFile and the Cmd* verb handlers
 //! (MainWindow.xaml.cs). Write "capture [png-path]" | "show <file>" |
 //! "scroll-to <heading|#id|line[-line]|text>" | "pdf [pdf-path]" |
-//! "copy [file]" | "share [--move] [file]" | "focus [file]" to
+//! "copy [file]" | "share [--move] [file]" | "focus [file]" | "find <text>" to
 //! ~/Library/Application Support/ArtifactViewer/command.txt; the outcome lands
 //! in command-result.txt as indented JSON {command, status, detail, at}.
 
@@ -123,13 +123,14 @@ fn process_command_file(app: &AppHandle) {
             "copy" => cmd_copy(app, &arg),
             "share" => cmd_share(app, &arg),
             "focus" => cmd_focus(app, &arg),
+            "find" => crate::folder_search::cmd_find(app, &arg),
             // Dev-only test hook, not part of the Windows verb contract:
             // drives the same zoom the View menu drives, so headless tests
             // can assert persistence and reapply-on-load.
             #[cfg(debug_assertions)]
             "zoom" => cmd_zoom(app, &arg),
             _ => Err(format!(
-                "unknown command '{verb}' (capture | show | scroll-to | pdf | copy | share | focus)"
+                "unknown command '{verb}' (capture | show | scroll-to | pdf | copy | share | focus | find)"
             )),
         };
         let (status, detail) = match &outcome {

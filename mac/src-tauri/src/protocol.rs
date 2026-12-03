@@ -14,11 +14,23 @@ pub enum Host {
 
 /// macOS custom-scheme origins (WKWebView can't intercept https, so the
 /// Windows `https://artifacts.viewer` hosts become `artifacts://localhost`).
+#[cfg(not(windows))]
 pub fn origin(host: Host) -> &'static str {
     match host {
         Host::Artifacts => "artifacts://localhost",
         Host::Team => "team://localhost",
         Host::Render => "render://localhost",
+    }
+}
+
+/// WebView2 serves custom schemes as http://<scheme>.localhost — only so the
+/// app can be run and tried on a Windows development box.
+#[cfg(windows)]
+pub fn origin(host: Host) -> &'static str {
+    match host {
+        Host::Artifacts => "http://artifacts.localhost",
+        Host::Team => "http://team.localhost",
+        Host::Render => "http://render.localhost",
     }
 }
 

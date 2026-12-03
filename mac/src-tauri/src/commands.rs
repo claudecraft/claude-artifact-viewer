@@ -8,10 +8,28 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::folder_search;
 use crate::scanner;
 use crate::settings;
 use crate::state::{path_eq, Dirs, Tabs};
 use crate::watcher;
+
+/// The sidebar search box changed.
+#[tauri::command]
+pub fn set_query(app: AppHandle, query: String) {
+    folder_search::set_query(&app, &query);
+}
+
+/// Enter / Shift+Enter in the search box.
+#[tauri::command]
+pub fn search_enter(app: AppHandle, backwards: bool) {
+    folder_search::enter(&app, backwards);
+}
+
+#[tauri::command]
+pub fn step_find(app: AppHandle, delta: i64) {
+    folder_search::step(&app, delta);
+}
 
 #[tauri::command]
 pub fn select(app: AppHandle, path: String) {

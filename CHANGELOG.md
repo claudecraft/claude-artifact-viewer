@@ -39,8 +39,8 @@ that changes a path, and it never overwrites.
 where it is. `tag` / `untag` add and remove one group, and
 `move --file [file] | <group>` is the physical move. `tabs.json` entries gain
 `groups` (every group, folder group first), `group` (the folder group) and
-`missing`, and `origin` can now be `external`. Windows only for now; the macOS
-build hasn't been ported.
+`missing`, and `origin` can now be `external`. The macOS build has all of this
+too, and reads the same `.groups.json`.
 
 **A second, separate instance.** Set `ARTIFACTVIEWER_DATA_DIR` before launching
 and settings, tab state and the control channel live in that folder instead of

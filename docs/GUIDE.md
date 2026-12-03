@@ -96,8 +96,6 @@ both, since the prefix common to every object in a mixed-kind script is nothing.
 
 ## Groups without moving files
 
-*Windows only for now.*
-
 The first version of groups had one mechanism: a group was a subfolder, and
 filing a tab meant moving its file there. That's still how new work is best
 filed. Claude writes `claude_artifacts\q3-review\findings.md` and it's in

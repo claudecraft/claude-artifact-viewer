@@ -7,6 +7,8 @@ mod capture;
 mod capture;
 mod commands;
 mod folder_search;
+mod group_tags;
+mod groups;
 mod ignore;
 mod control;
 mod menu;
@@ -222,6 +224,10 @@ pub fn run() {
             let dirs = ctx.app_handle().state::<Dirs>();
             protocol::serve(&dirs, protocol::Host::Team, &request)
         })
+        .register_uri_scheme_protocol("external", |ctx, request| {
+            let dirs = ctx.app_handle().state::<Dirs>();
+            protocol::serve(&dirs, protocol::Host::External, &request)
+        })
         .register_uri_scheme_protocol("render", |ctx, request| {
             let dirs = ctx.app_handle().state::<Dirs>();
             protocol::serve(&dirs, protocol::Host::Render, &request)
@@ -252,6 +258,8 @@ pub fn run() {
             commands::set_query,
             commands::search_enter,
             commands::step_find,
+            commands::set_group,
+            commands::group_action,
         ])
         // Drops over either webview import into the watch folder — wry's
         // native drag-drop interception replaces both Windows paths (the WPF
@@ -283,8 +291,17 @@ pub fn run() {
                 closed: settings::load_closed(&app_data),
                 pinned_paths: settings::load_pinned(&app_data),
                 title: "Waiting for artifacts…".to_string(),
+                tags: group_tags::GroupTags::new(&watch),
+                // The group you were last in; All if none was saved
+                group: settings::load_setting(&app_data, "group").unwrap_or_else(|| groups::ALL.to_string()),
                 ..Default::default()
             })));
+            {
+                let ignore = app.state::<Dirs>().ignore.read().unwrap().clone();
+                let tabs = app.state::<Tabs>();
+                let mut t = tabs.0.lock().unwrap();
+                groups::close_existing_group_files(&app_data, &watch, &ignore, &mut t, cli.from_args);
+            }
 
             // capture/pdf sequencing: generated pages emit 'render-done' on the
             // event bus; the gate pairs it with the arm-before-navigate in show.rs.

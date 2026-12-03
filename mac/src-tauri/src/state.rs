@@ -15,6 +15,9 @@ pub struct Dirs {
     pub app_data: PathBuf,
     /// Sync litter kept out of every scan (settings `ignore` / `ignoreDefaults`).
     pub ignore: RwLock<IgnoreList>,
+    /// Outside folders served on the external scheme, by id (the first path
+    /// segment): only folders holding a tagged file that has been shown.
+    pub external: RwLock<Vec<(String, PathBuf)>>,
 }
 
 impl Dirs {
@@ -27,6 +30,7 @@ impl Dirs {
         let ignore = RwLock::new(IgnoreList::from_settings(&app_data));
         Ok(Self {
             ignore,
+            external: RwLock::new(Vec::new()),
             watch: RwLock::new(watch),
             team: RwLock::new(None),
             render,
@@ -42,6 +46,8 @@ impl Dirs {
 pub enum Origin {
     Mine,
     Team,
+    /// Outside both folders, here only because it was tagged into a group.
+    External,
 }
 
 #[derive(Clone)]
@@ -50,6 +56,10 @@ pub struct FileEntry {
     pub name: String,
     pub last_write: DateTime<Local>,
     pub origin: Origin,
+    /// The folder group: the subfolder of the watch folder it lives in; "" for none.
+    pub group: String,
+    /// Tagged but not at its path: offline, renamed or deleted.
+    pub missing: bool,
 }
 
 /// Case-insensitive path equality, matching the Windows OrdinalIgnoreCase
@@ -85,6 +95,17 @@ pub struct TabsState {
     pub hits: Vec<crate::search::SearchHit>,
     /// A content search for `query` is queued or running.
     pub search_running: bool,
+    /// Tagged group membership (.groups.json in the watch folder).
+    pub tags: crate::group_tags::GroupTags,
+    /// The group the main row shows: groups::ALL, groups::UNGROUPED, or a name.
+    pub group: String,
+    /// Folder groups as spelled on disk, refreshed each scan.
+    pub folder_group_names: Vec<String>,
+    /// Newest write seen among your own files: tells "something arrived" from
+    /// "a rescan merely ran" — only an arrival may pull the view to another group.
+    pub latest_write: Option<DateTime<Local>>,
+    /// Tagged outside files that have no watcher of their own (cap, or folder offline).
+    pub unwatched_externals: Vec<String>,
 }
 
 impl TabsState {

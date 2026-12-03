@@ -10,6 +10,8 @@ pub enum Host {
     Artifacts,
     Team,
     Render,
+    /// Folders outside both, each under an id of its own (see external_id).
+    External,
 }
 
 /// macOS custom-scheme origins (WKWebView can't intercept https, so the
@@ -20,6 +22,7 @@ pub fn origin(host: Host) -> &'static str {
         Host::Artifacts => "artifacts://localhost",
         Host::Team => "team://localhost",
         Host::Render => "render://localhost",
+        Host::External => "external://localhost",
     }
 }
 
@@ -31,6 +34,7 @@ pub fn origin(host: Host) -> &'static str {
         Host::Artifacts => "http://artifacts.localhost",
         Host::Team => "http://team.localhost",
         Host::Render => "http://render.localhost",
+        Host::External => "http://external.localhost",
     }
 }
 
@@ -48,6 +52,19 @@ pub fn serve(dirs: &crate::state::Dirs, host: Host, request: &Request<Vec<u8>>) 
             Some(d) => d,
             None => return not_found(),
         },
+        Host::External => {
+            // An outside file got in by being tagged: it renders as a document
+            // only. The watch and team folders are trusted space where HTML runs
+            // its scripts; anywhere else, none.
+            let Some((id, rest)) = decoded.split_once('/') else { return not_found() };
+            let found = dirs.external.read().unwrap().iter().find(|(i, _)| i == id).map(|(_, d)| d.clone());
+            let Some(dir) = found else { return not_found() };
+            let mut response = file_response(&dir, rest, request);
+            if let Ok(v) = "script-src 'none'".parse() {
+                response.headers_mut().insert("content-security-policy", v);
+            }
+            return response;
+        }
         Host::Render => {
             if decoded == "blank" {
                 return html(BLANK_PAGE.as_bytes().to_vec());
@@ -171,3 +188,17 @@ body{display:flex;align-items:center;justify-content:center}
 p{color:#6A6A6A;font:14px -apple-system,"Helvetica Neue",sans-serif;text-align:center;line-height:1.6;user-select:none}
 </style></head>
 <body><p>No artifacts yet.<br>Files dropped into the watched folder will appear here.</p></body></html>"#;
+
+/// The id an outside folder is served under, registered on first use. From a
+/// hash of the path, so a folder keeps its id for the session.
+pub fn external_id(dirs: &crate::state::Dirs, dir: &Path) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    dir.to_string_lossy().to_lowercase().hash(&mut h);
+    let id = format!("{:012x}", h.finish() & 0xffff_ffff_ffff);
+    let mut list = dirs.external.write().unwrap();
+    if !list.iter().any(|(i, _)| i == &id) {
+        list.push((id.clone(), dir.to_path_buf()));
+    }
+    id
+}

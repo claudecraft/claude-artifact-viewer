@@ -4,7 +4,7 @@
 
 use std::sync::Mutex;
 
-use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, SubmenuBuilder};
+use tauri::menu::{CheckMenuItem, MenuBuilder, MenuItem, Submenu, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_opener::OpenerExt;
 
@@ -12,6 +12,7 @@ use crate::commands;
 use crate::control;
 use crate::pdf;
 use crate::folder_search;
+use crate::groups;
 use crate::scanner;
 use crate::state::Tabs;
 use crate::zoom;
@@ -134,7 +135,12 @@ pub fn popup_tab_menu(app: &AppHandle, path: String) {
     *app.state::<CtxTarget>().0.lock().unwrap() = Some(path.clone());
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let pinned = handle.state::<Tabs>().0.lock().unwrap().is_pinned(&path);
+        let (pinned, group_menus) = {
+            let tabs = handle.state::<Tabs>();
+            let t = tabs.0.lock().unwrap();
+            let watch = handle.state::<crate::state::Dirs>().watch.read().unwrap().clone();
+            (t.is_pinned(&path), group_menu_model(&t, &watch, &path))
+        };
         let copy_image = control::can_copy_image(&path);
         let copy_enabled = copy_image || control::can_copy_text(&path);
 
@@ -164,10 +170,15 @@ pub fn popup_tab_menu(app: &AppHandle, path: String) {
                 MenuItem::with_id(&handle, "ctx-pdf", "Export as PDF…", true, None::<&str>)?;
             let reveal =
                 MenuItem::with_id(&handle, "ctx-reveal", "Reveal in Finder", true, None::<&str>)?;
-            MenuBuilder::new(&handle)
-                .items(&[&pin])
-                .separator()
-                .items(&[&close, &close_others, &close_all])
+            let subs = build_group_submenus(&handle, &group_menus)?;
+            let mut b = MenuBuilder::new(&handle).items(&[&pin]).separator();
+            if !subs.is_empty() {
+                for s in &subs {
+                    b = b.item(s);
+                }
+                b = b.separator();
+            }
+            b.items(&[&close, &close_others, &close_all])
                 .separator()
                 .items(&[&copy, &export, &reveal])
                 .build()
@@ -208,6 +219,94 @@ fn ctx_menu_event(app: &AppHandle, id: &str) {
         "ctx-reveal" => {
             let _ = app.opener().reveal_item_in_dir(&path);
         }
-        _ => {}
+        _ => {
+            // ctx-g:<action>:<group>, or ctx-g:<action>:+ to name a new group
+            let Some(rest) = id.strip_prefix("ctx-g:") else { return };
+            let Some((action, group)) = rest.split_once(':') else { return };
+            if group == "+" {
+                let _ = app.emit(
+                    "ask-group-name",
+                    serde_json::json!({ "action": action, "path": path }),
+                );
+            } else {
+                run_group_action(app, action, &path, group);
+            }
+        }
+    }
+}
+
+/// What the tab menu offers for one artifact: Move to (its one tagged group),
+/// Add to group, Remove from (its tags), Move file to (the physical move).
+struct GroupMenus {
+    move_to: Vec<String>,
+    add_to: Vec<String>,
+    remove_from: Vec<String>,
+    move_file: Option<Vec<String>>,
+    in_any: bool,
+}
+
+fn group_menu_model(t: &crate::state::TabsState, watch: &std::path::Path, path: &str) -> GroupMenus {
+    let Some(entry) = t.scanned.iter().find(|f| crate::state::path_eq(&f.path, path)) else {
+        return GroupMenus { move_to: vec![], add_to: vec![], remove_from: vec![], move_file: None, in_any: false };
+    };
+    let all = groups::known_groups(t);
+    let mine = groups::groups_of(t, entry);
+    let has = |g: &String| mine.iter().any(|m| groups::same(m, g));
+    GroupMenus {
+        move_to: all.iter().filter(|g| !has(g)).cloned().collect(),
+        add_to: all.iter().filter(|g| !has(g)).cloned().collect(),
+        remove_from: t.tags.tags_of(&entry.path),
+        move_file: groups::can_move_file(watch, entry)
+            .then(|| all.iter().filter(|g| !groups::same(g, &entry.group)).cloned().collect()),
+        in_any: !mine.is_empty(),
+    }
+}
+
+fn build_group_submenus(handle: &AppHandle, m: &GroupMenus) -> tauri::Result<Vec<Submenu<Wry>>> {
+    let item = |id: String, label: &str| MenuItem::with_id(handle, id, label, true, None::<&str>);
+    let sub = |label: &str, action: &str, names: &[String], ungrouped: bool| -> tauri::Result<Submenu<Wry>> {
+        let mut b = SubmenuBuilder::new(handle, label);
+        for g in names {
+            b = b.item(&item(format!("ctx-g:{action}:{g}"), g)?);
+        }
+        if ungrouped {
+            b = b.item(&item(format!("ctx-g:{action}:ungrouped"), "Ungrouped")?);
+        }
+        b = b.separator().item(&item(format!("ctx-g:{action}:+"), "New group…")?);
+        b.build()
+    };
+    let mut out = vec![sub("Move to", "move", &m.move_to, m.in_any)?, sub("Add to group", "tag", &m.add_to, false)?];
+    if !m.remove_from.is_empty() {
+        let mut b = SubmenuBuilder::new(handle, "Remove from");
+        for g in &m.remove_from {
+            b = b.item(&item(format!("ctx-g:untag:{g}"), g)?);
+        }
+        out.push(b.build()?);
+    }
+    if let Some(names) = &m.move_file {
+        out.push(sub("Move file to", "movefile", names, true)?);
+    }
+    Ok(out)
+}
+
+/// Runs a tab-menu group action; the outcome lands in the status line.
+pub fn run_group_action(app: &AppHandle, action: &str, path: &str, group: &str) {
+    let entry = {
+        let tabs = app.state::<Tabs>();
+        let t = tabs.0.lock().unwrap();
+        t.scanned.iter().find(|f| crate::state::path_eq(&f.path, path)).cloned()
+    };
+    let Some(entry) = entry else { return };
+    let outcome = match action {
+        "move" => groups::tag_move(app, &entry, group),
+        "tag" => groups::add_tag(app, &entry, group),
+        "untag" => groups::remove_tag(app, &entry, group),
+        "movefile" => groups::move_to_group(app, &entry, group).map(|p| format!("moved → {p}")),
+        _ => return,
+    };
+    match outcome {
+        Ok(_) if action == "movefile" => scanner::set_status(app, format!("moved to {}", groups::label(group))),
+        Ok(_) => {}
+        Err(e) => scanner::set_status(app, e),
     }
 }

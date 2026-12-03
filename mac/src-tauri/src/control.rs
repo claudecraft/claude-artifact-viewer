@@ -20,7 +20,7 @@ use tauri::{AppHandle, Listener, Manager};
 use crate::commands;
 use crate::scanner;
 use crate::settings;
-use crate::state::{path_eq, Dirs, Tabs, CODE_EXTENSIONS};
+use crate::state::{Dirs, Tabs, CODE_EXTENSIONS};
 use crate::{capture, pdf};
 
 /// Backstop for a command file that can't be deleted — bounded work per event.
@@ -124,13 +124,17 @@ fn process_command_file(app: &AppHandle) {
             "share" => cmd_share(app, &arg),
             "focus" => cmd_focus(app, &arg),
             "find" => crate::folder_search::cmd_find(app, &arg),
+            "group" => crate::groups::cmd_group(app, &arg),
+            "move" => crate::groups::cmd_move(app, &arg),
+            "tag" => crate::groups::cmd_tag(app, &arg, true),
+            "untag" => crate::groups::cmd_tag(app, &arg, false),
             // Dev-only test hook, not part of the Windows verb contract:
             // drives the same zoom the View menu drives, so headless tests
             // can assert persistence and reapply-on-load.
             #[cfg(debug_assertions)]
             "zoom" => cmd_zoom(app, &arg),
             _ => Err(format!(
-                "unknown command '{verb}' (capture | show | scroll-to | pdf | copy | share | focus | find)"
+                "unknown command '{verb}' (capture | show | scroll-to | pdf | copy | share | focus | find | group | move | tag | untag)"
             )),
         };
         let (status, detail) = match &outcome {
@@ -173,31 +177,20 @@ fn read_text_with_retry(path: &Path) -> Option<String> {
 
 // ---------- verbs ----------
 
-/// "show <file>" — an arg with a path separator resolves as a path; a bare
-/// name resolves against the watch folder, then by name across everything
-/// scanned. Reopens a closed tab on the way (the sidebar-click path, which
+/// "show <file>" — a full path, "group/file" relative to the watch folder, or
+/// a bare name: the watch folder first, then the newest of your own by that
+/// name in any group, then anything. Reopens a closed tab on the way and
+/// switches to its group if it's in another (the sidebar-click path, which
 /// also refreshes current.txt and tabs.json).
 fn cmd_show(app: &AppHandle, arg: &str) -> Result<String, String> {
     if arg.is_empty() {
         return Err("show needs a file name".to_string());
     }
     let watch = app.state::<Dirs>().watch.read().unwrap().clone();
-    let wanted = if arg.contains('/') || arg.contains('\\') {
-        full_path(arg)
-    } else {
-        watch.join(arg).to_string_lossy().to_string()
-    };
-    let found = {
+    let path = {
         let tabs = app.state::<Tabs>();
         let t = tabs.0.lock().unwrap();
-        t.scanned
-            .iter()
-            .find(|f| path_eq(&f.path, &wanted))
-            .or_else(|| t.scanned.iter().find(|f| f.name.eq_ignore_ascii_case(arg)))
-            .map(|f| f.path.clone())
-    };
-    let Some(path) = found else {
-        return Err(format!("not found: {arg}"));
+        crate::groups::resolve_artifact(&t, &watch, arg).map_err(|_| format!("not found: {arg}"))?.path
     };
     scanner::select_or_reopen(app, &path);
     Ok(path)

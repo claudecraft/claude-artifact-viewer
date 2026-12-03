@@ -268,8 +268,6 @@ Tauri + WebKit; same folders, same behavior.
 
 ### Groups
 
-*Windows only for now.*
-
 A group is a set of tabs you can switch to as a unit — one project's documents.
 Once one exists, a row of chips appears above the tabs (All, Ungrouped, then one
 per group with its open-tab count) and picking one narrows the tab row to that
@@ -422,11 +420,11 @@ Silicon and Intel. Its folders live where a Mac expects them: the watch folder
 at `~/Documents/claude_artifacts`, settings and the control channel in
 `~/Library/Application Support/ArtifactViewer/`.
 
-Things added to the Windows build in 1.7.0 and 1.8.0 haven't been ported yet:
-folder search, `F3` match stepping, the markdown outline, the sync-litter ignore
-list, and groups (folder groups and tags) — along with the `find`, `group`,
-`move`, `tag` and `untag` control verbs they add. Everything else behaves the
-same on both. Linux is the remaining
+It has everything the Windows build has, 1.7.0 and 1.8.0 included: folder
+search with match stepping (`⌘F`, then `⌘G` / `⌘⇧G` where Windows uses `F3`),
+the markdown outline, the sync-litter ignore list, and groups, along with the
+`find`, `group`, `move`, `tag` and `untag` control verbs. Both builds read the
+same `.groups.json`, so a watch folder means the same thing to either. Linux is the remaining
 not-done-yet, and the Tauri rewrite is most of the way there.
 
 ## License

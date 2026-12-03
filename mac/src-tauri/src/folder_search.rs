@@ -473,7 +473,7 @@ mod tests {
     use chrono::Local;
 
     fn entry(name: &str) -> FileEntry {
-        FileEntry { path: format!("/w/{name}"), name: name.into(), last_write: Local::now(), origin: Origin::Mine }
+        FileEntry { path: format!("/w/{name}"), name: name.into(), last_write: Local::now(), origin: Origin::Mine, group: String::new(), missing: false }
     }
 
     #[test]

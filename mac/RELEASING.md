@@ -17,13 +17,18 @@
 
 ## Cutting a release
 
-1. Bump `version` in `mac/src-tauri/tauri.conf.json` (and keep the tag equal:
-   the CI guard fails the build on mismatch, same rule as the Windows csproj).
-2. Local build + notarize + verify: `mac/tests/release-build.sh`.
-3. Tag `v2.x.y[-beta.N]` and push. CI (`release.yml`, `mac` job) builds,
-   notarizes and creates the GitHub release; anything with a `-` in the tag is
-   marked **prerelease**, which keeps it invisible to the Windows v1.x update
-   checker and to `releases/latest`.
+1. Bump `version` in `mac/src-tauri/tauri.conf.json` and keep the tag equal to it.
+2. Build, notarize and verify on a Mac: `mac/tests/release-build.sh`.
+3. Tag `v2.x.y[-beta.N]`, push the tag, and create the GitHub release by hand
+   from that tag, uploading the `.dmg` and updater bundle the script produced.
+   Mark anything with a `-` in the tag as **prerelease**: that keeps it
+   invisible to the Windows v1.x update checker and to `releases/latest`.
+
+   There is no macOS job in CI yet. `release.yml` builds only the Windows exe,
+   so pushing a `v2` tag does not build or publish anything for the Mac. The tag
+   still matches `v*` and starts that Windows job, which then fails its
+   tag-matches-csproj check: expect a red run, and nothing gets published. The
+   secrets below are already set and ready for when a macOS job is added.
 4. Beta updates flow through the rolling `beta-latest` release: upload the new
    `latest.json` (from `mac/tests/make-latest-json.py`) to that release so
    beta installs see it at the first updater endpoint. Retire `beta-latest`

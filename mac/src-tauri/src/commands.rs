@@ -329,8 +329,16 @@ pub async fn change_watch_dir(app: AppHandle) {
     let p = PathBuf::from(&folder);
     let _ = std::fs::create_dir_all(&p);
     let app_data = app.state::<Dirs>().app_data.clone();
-    *app.state::<Dirs>().watch.write().unwrap() = p;
+    *app.state::<Dirs>().watch.write().unwrap() = p.clone();
     settings::save_setting(&app_data, "watchDir", &folder);
+    {
+        // Its own .groups.json applies, and its own groups: start from All
+        let tabs = app.state::<crate::state::Tabs>();
+        let mut t = tabs.0.lock().unwrap();
+        t.tags.rebase(&p);
+        t.group = crate::groups::ALL.to_string();
+        settings::save_setting(&app_data, "group", crate::groups::ALL);
+    }
     watcher::rewatch(&app);
     // Selecting latest drops the old folder's stale selection
     scanner::rescan(&app, true);
@@ -386,4 +394,16 @@ fn pick_folder(app: &AppHandle, title: &str) -> Option<String> {
         .blocking_pick_folder()
         .and_then(|f| f.into_path().ok())
         .map(|p| p.to_string_lossy().to_string())
+}
+
+/// A group chip was clicked.
+#[tauri::command]
+pub fn set_group(app: AppHandle, key: String) {
+    crate::groups::show_group(&app, &key);
+}
+
+/// The answer to the chrome's "name the new group" box, for a tab-menu action.
+#[tauri::command]
+pub fn group_action(app: AppHandle, action: String, path: String, group: String) {
+    crate::menu::run_group_action(&app, &action, &path, &group);
 }

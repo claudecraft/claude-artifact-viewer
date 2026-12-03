@@ -46,6 +46,18 @@
       <div id="column">
         <div id="strip-pinned" class="strip" hidden></div>
         <div id="strip-team" class="strip" hidden></div>
+        <!-- Group chips: hidden until a real group exists, so a flat folder
+             looks as it always did. -->
+        <div id="group-bar" hidden></div>
+        <!-- Naming a new group from the tab menu. Inline, not a dialog: the
+             content webview sits on top of anything drawn below the chrome. -->
+        <form id="group-ask" hidden>
+          <span id="group-ask-label"></span>
+          <input id="group-ask-name" type="text" spellcheck="false" autocomplete="off"
+                 placeholder="group name" />
+          <button type="submit">OK</button>
+          <button type="button" id="group-ask-cancel">Cancel</button>
+        </form>
         <div id="strip-main" class="strip"></div>
       </div>
     </div>

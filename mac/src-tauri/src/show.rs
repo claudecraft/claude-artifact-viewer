@@ -7,8 +7,9 @@ use tauri::{AppHandle, Manager};
 
 use renderers::{renderer_for, Hosts, Renderer};
 
-use crate::protocol::{origin, Host};
-use crate::state::{Dirs, Origin};
+use crate::group_tags::is_under;
+use crate::protocol::{external_id, origin, Host};
+use crate::state::{Dirs, FileEntry, Origin};
 
 // ---------- render-done sequencing ----------
 //
@@ -106,17 +107,84 @@ pub fn wait_for_render(app: &AppHandle) {
 /// race the Windows build serialized with a semaphore.
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
-fn hosts() -> Hosts {
+fn hosts(folder: &str) -> Hosts {
     Hosts {
-        artifacts: origin(Host::Artifacts).to_string(),
+        artifacts: folder.to_string(),
         team: origin(Host::Team).to_string(),
         render: origin(Host::Render).to_string(),
     }
 }
 
-pub fn show_path(app: &AppHandle, path: &Path, from: Origin) -> Result<(), String> {
+/// The URL of the folder a file really lives in, no trailing slash: under the
+/// watch folder's host or the team folder's, or for a file outside both, the
+/// external host under its folder's id. Always the real location, never a group
+/// it's only tagged into — so relative links and images resolve beside the file.
+pub fn folder_url(dirs: &Dirs, entry: &FileEntry) -> String {
+    let path = Path::new(&entry.path);
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let watch = dirs.watch.read().unwrap().clone();
+    let team = dirs.team.read().unwrap().clone();
+    let (host, root) = match (&team, entry.origin) {
+        (Some(td), Origin::Team) if is_under(&entry.path, &td.to_string_lossy()) => (Host::Team, td.clone()),
+        _ if is_under(&entry.path, &watch.to_string_lossy()) => (Host::Artifacts, watch),
+        _ => return format!("{}/{}", origin(Host::External), external_id(dirs, dir)),
+    };
+    let rel = dir.strip_prefix(&root).unwrap_or(Path::new(""));
+    let mut url = origin(host).to_string();
+    for part in rel.components() {
+        url.push('/');
+        url.push_str(&urlencode(&part.as_os_str().to_string_lossy()));
+    }
+    url
+}
+
+/// Shows an artifact: its render, or for a tagged file that isn't where it
+/// was, a page saying so rather than leaving the last document on screen.
+pub fn show_entry(app: &AppHandle, entry: &FileEntry, groups: &str) -> Result<(), String> {
+    if entry.missing {
+        let dirs = app.state::<Dirs>();
+        let url = write_page(&dirs, missing_html(&entry.name, &entry.path, groups), ticks())?;
+        return navigate(app, &url, false);
+    }
+    let folder = folder_url(&app.state::<Dirs>(), entry);
+    show_path(app, Path::new(&entry.path), &folder)
+}
+
+fn missing_html(name: &str, path: &str, groups: &str) -> String {
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let groups = if groups.is_empty() { String::new() } else { format!(" It's tagged into {}.", esc(groups)) };
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><style>
+:root {{ color-scheme: dark; }}
+body {{ background: #1e1e1e; color: #b8b8b8; font: 14px/1.6 -apple-system, system-ui, sans-serif;
+       display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }}
+.box {{ max-width: 640px; padding: 24px; }}
+h1 {{ font-size: 17px; color: #d4d4d4; font-weight: 600; margin: 0 0 10px; }}
+code {{ color: #9cdcfe; word-break: break-all; }}
+</style></head><body><div class="box"><h1>{n} isn't there</h1>
+<p>Nothing is at <code>{p}</code> — it may be offline, renamed or deleted.{g}</p>
+<p>It comes back on its own if the file returns. To drop it, untag it: <code>untag {n} | &lt;group&gt;</code>.</p>
+</div></body></html>"#,
+        n = esc(name),
+        p = esc(path),
+        g = groups
+    )
+}
+
+fn navigate(app: &AppHandle, url: &str, expect_signal: bool) -> Result<(), String> {
+    let webview = app.get_webview("content").ok_or("content webview missing")?;
+    let parsed = url.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+    // Between here and the navigate call nothing may yield: wait_for_render's
+    // snapshot must see this navigation's signals, not the previous one's.
+    app.state::<RenderGate>().arm(expect_signal);
+    webview.navigate(parsed).map_err(|e| e.to_string())
+}
+
+/// `folder` is the URL of the file's own folder (folder_url): generated pages
+/// take it as their base, native files are served straight off it.
+pub fn show_path(app: &AppHandle, path: &Path, folder: &str) -> Result<(), String> {
     let dirs = app.state::<Dirs>();
-    let hosts = hosts();
+    let hosts = hosts(folder);
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -170,23 +238,11 @@ pub fn show_path(app: &AppHandle, path: &Path, from: Origin) -> Result<(), Strin
             // Native WebKit rendering (html, images, pdf, media) straight off
             // the host its folder maps to — a team file resolved against the
             // watch folder would 404.
-            let host = match from {
-                Origin::Team => Host::Team,
-                Origin::Mine => Host::Artifacts,
-            };
             let name = file_name(path)?;
-            format!("{}/{}?v={}", origin(host), urlencode(name), ticks)
+            format!("{folder}/{}?v={}", urlencode(name), ticks)
         }
     };
-
-    let webview = app
-        .get_webview("content")
-        .ok_or("content webview missing")?;
-    let parsed = url.parse::<tauri::Url>().map_err(|e| e.to_string())?;
-    // Between here and the navigate call nothing may yield: wait_for_render's
-    // snapshot must see this navigation's signals, not the previous one's.
-    app.state::<RenderGate>().arm(expect_signal);
-    webview.navigate(parsed).map_err(|e| e.to_string())
+    navigate(app, &url, expect_signal)
 }
 
 /// Navigates the content webview to the "No artifacts yet" placeholder.

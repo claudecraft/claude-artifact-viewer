@@ -10,15 +10,24 @@ const listen: (event: string, cb: (e: { payload: unknown }) => void) => Promise<
 interface TabVm {
   name: string;
   path: string;
-  origin: "mine" | "team";
+  origin: "mine" | "team" | "external";
   pinned: boolean;
+  current: boolean;
+  missing: boolean;
+  groups: string[];
+}
+
+interface ChipVm {
+  key: string;
+  label: string;
+  count: number;
   current: boolean;
 }
 
 interface SidebarVm {
   name: string;
   path: string;
-  origin: "mine" | "team";
+  origin: "mine" | "team" | "external";
   isClosed: boolean;
   lastWriteMs: number;
   current: boolean;
@@ -42,6 +51,8 @@ interface ViewModel {
   empty: boolean;
   query: string;
   searchStatus: string;
+  chips: ChipVm[];
+  groupBar: boolean;
 }
 
 const el = (id: string) => document.getElementById(id)!;
@@ -63,6 +74,10 @@ const sideList = el("side-list");
 const search = el("search") as HTMLInputElement;
 const searchClear = el("search-clear") as HTMLButtonElement;
 const searchStatus = el("search-status");
+const groupBar = el("group-bar");
+const groupAsk = el("group-ask") as HTMLFormElement;
+const groupAskLabel = el("group-ask-label");
+const groupAskName = el("group-ask-name") as HTMLInputElement;
 const strips = {
   pinned: el("strip-pinned"),
   team: el("strip-team"),
@@ -86,13 +101,22 @@ function formatWrite(ms: number): string {
 
 function makeTab(tab: TabVm): HTMLElement {
   const node = document.createElement("div");
-  node.className = "tab" + (tab.current ? " selected" : "");
-  node.title = tab.path;
+  node.className = "tab" + (tab.current ? " selected" : "") + (tab.missing ? " missing" : "");
+  node.title =
+    tab.path +
+    (tab.groups.length ? `\nIn: ${tab.groups.join(", ")}` : "") +
+    (tab.missing ? "\nMissing: nothing is at that path" : "");
   if (tab.origin === "team") {
     const badge = document.createElement("span");
     badge.className = "badge";
     badge.textContent = "◆";
     badge.title = "From the team folder";
+    node.appendChild(badge);
+  } else if (tab.origin === "external") {
+    const badge = document.createElement("span");
+    badge.className = "badge ext";
+    badge.textContent = "↗";
+    badge.title = "Tagged in from outside your folders (HTML scripts are off)";
     node.appendChild(badge);
   }
   const name = document.createElement("span");
@@ -116,6 +140,56 @@ function makeTab(tab: TabVm): HTMLElement {
   });
   return node;
 }
+
+function makeChip(chip: ChipVm): HTMLElement {
+  const node = document.createElement("button");
+  node.className = "chip" + (chip.current ? " on" : "");
+  node.textContent = `${chip.label} ${chip.count}`;
+  node.title =
+    chip.key === "*" ? "Every group" : chip.key === "" ? "Files in no group" : `Group: ${chip.label}`;
+  node.addEventListener("click", () => invoke("set_group", { key: chip.key }).catch(() => {}));
+  return node;
+}
+
+// ---- New group name, asked for by the tab menu ----
+let pendingAsk: { action: string; path: string } | null = null;
+const ASK_LABELS: Record<string, string> = {
+  move: "Move to new group:",
+  tag: "Add to new group:",
+  movefile: "Move file to new group:",
+};
+function askGroupName(action: string, path: string) {
+  pendingAsk = { action, path };
+  groupAskLabel.textContent = ASK_LABELS[action] ?? "New group:";
+  groupAskName.value = "";
+  groupAsk.hidden = false;
+  groupAskName.focus();
+  probe();
+}
+function endAsk() {
+  pendingAsk = null;
+  groupAsk.hidden = true;
+  probe();
+}
+groupAsk.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = groupAskName.value.trim();
+  if (pendingAsk && name) {
+    invoke("group_action", { ...pendingAsk, group: name }).catch(() => {});
+  }
+  endAsk();
+});
+el("group-ask-cancel").addEventListener("click", endAsk);
+groupAskName.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    endAsk();
+  }
+});
+listen("ask-group-name", (e) => {
+  const p = e.payload as { action: string; path: string };
+  askGroupName(p.action, p.path);
+});
 
 function makeSideRow(item: SidebarVm): HTMLElement {
   const row = document.createElement("div");
@@ -174,6 +248,8 @@ function render() {
   strips.pinned.replaceChildren(...vm.pinned.map(makeTab));
   strips.team.replaceChildren(...vm.team.map(makeTab));
   strips.main.replaceChildren(...vm.main.map(makeTab));
+  groupBar.hidden = !vm.groupBar;
+  groupBar.replaceChildren(...(vm.groupBar ? vm.chips.map(makeChip) : []));
 
   sideList.replaceChildren(...vm.sidebar.map(makeSideRow));
   // Rust is the source of truth for the query (the `find` verb sets it too),

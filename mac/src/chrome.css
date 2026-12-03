@@ -198,6 +198,7 @@ body { display: flex; flex-direction: column; }
 /* Origin badge: present or absent, not colour-only — and it travels with the
    tab, so a pinned team artifact keeps it in the pinned row. */
 .tab .badge { color: #e0a030; font-size: 8px; margin-right: 5px; }
+.tab .badge.ext { color: #8fb8de; font-size: 11px; }
 
 .tab .close {
   visibility: hidden;
@@ -212,6 +213,66 @@ body { display: flex; flex-direction: column; }
 }
 .tab:hover .close, .tab.selected .close { visibility: visible; }
 .tab .close:hover { background: #4a4a4a; color: #fff; }
+/* Tagged into a group but not at its path: offline, renamed or deleted */
+.tab.missing { color: #6a6a6a; font-style: italic; }
+
+/* ---- Group chips ---- */
+
+#group-bar {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: #1b1b1b;
+  border-bottom: 1px solid #2c2c2c;
+}
+#group-bar[hidden] { display: none; }
+.chip {
+  flex: none;
+  background: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  border-radius: 10px;
+  color: #a8a8a8;
+  font-size: 11px;
+  padding: 1px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip:hover { background: #333; color: #ddd; }
+.chip.on { background: #0e639c; border-color: #1177bb; color: #fff; }
+
+#group-ask {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #252526;
+  border-bottom: 1px solid #333;
+  color: #ccc;
+  font-size: 12px;
+}
+#group-ask[hidden] { display: none; }
+#group-ask input {
+  width: 180px;
+  background: #1e1e1e;
+  border: 1px solid #3c3c3c;
+  border-radius: 3px;
+  color: #ddd;
+  font-size: 12px;
+  padding: 2px 6px;
+}
+#group-ask button {
+  background: #333;
+  border: 1px solid #444;
+  border-radius: 3px;
+  color: #ddd;
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
 
 /* ---- Update banner ---- */
 

@@ -606,6 +606,8 @@ mod tests {
         assert_eq!(group_thousands(1234567), "1,234,567");
     }
 
+    // Unix path shapes; on a Windows dev box "/a" isn't absolute.
+    #[cfg(unix)]
     #[test]
     fn full_path_normalizes_lexically() {
         assert_eq!(full_path("/a/b/../c/./d.md"), "/a/c/d.md");

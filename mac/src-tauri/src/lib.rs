@@ -1,7 +1,17 @@
+// capture and pdf call WebKit/AppKit directly. Elsewhere (a Windows dev box)
+// they're stand-ins that refuse politely, so everything else builds and tests.
+#[cfg(target_os = "macos")]
+mod capture;
+#[cfg(not(target_os = "macos"))]
+#[path = "capture_other.rs"]
 mod capture;
 mod commands;
 mod control;
 mod menu;
+#[cfg(target_os = "macos")]
+mod pdf;
+#[cfg(not(target_os = "macos"))]
+#[path = "pdf_other.rs"]
 mod pdf;
 mod protocol;
 mod scanner;

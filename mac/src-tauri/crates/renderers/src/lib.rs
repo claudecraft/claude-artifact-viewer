@@ -13,6 +13,7 @@ pub mod delimited;
 pub mod markdown;
 pub mod notebook;
 pub mod office;
+pub mod outline;
 pub mod sql;
 pub mod svg;
 

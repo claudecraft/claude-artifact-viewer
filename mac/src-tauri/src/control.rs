@@ -370,7 +370,10 @@ const SCROLL_JS: &str = r##"(() => {
           if (c.nodeType === Node.TEXT_NODE) {
             t.nodes.push({ n: c, start: t.full.length });
             t.full += c.nodeValue;
-          } else if (c.nodeType === Node.ELEMENT_NODE && !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(c.tagName)) {
+          // #idx is the SQL jump index and the markdown outline: navigation
+          // chrome repeating every heading, so a text hit must not land there.
+          } else if (c.nodeType === Node.ELEMENT_NODE && c.id !== 'idx' &&
+                     !/^(SCRIPT|STYLE|NOSCRIPT)$/.test(c.tagName)) {
             walk(c);
             if (BLOCK.test(c.tagName) && !t.full.endsWith('\n')) t.full += '\n';
           }

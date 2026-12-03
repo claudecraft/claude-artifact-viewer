@@ -2,6 +2,7 @@
 //! notebook renderers both wrap their bodies in. Kept in one place so the two
 //! can't drift apart.
 
+use crate::outline;
 use crate::Hosts;
 
 const DOCUMENT_CSS: &str = include_str!("templates/document.css");
@@ -22,13 +23,32 @@ pub fn markdown_to_html(text: &str) -> String {
     comrak::markdown_to_html(text, &options)
 }
 
+/// Long markdown gets an outline column beside it (three headings or more);
+/// shorter documents render exactly as before.
 pub fn build_markdown_html(hosts: &Hosts, markdown: &str) -> String {
-    build_document_html(hosts, &markdown_to_html(markdown), "")
+    let (html, headings) = outline::index_headings(&markdown_to_html(markdown));
+    let nav = outline::build_outline_nav(&headings);
+    if nav.is_empty() {
+        build_document_html(hosts, &html, "")
+    } else {
+        build_document_html_with(
+            hosts,
+            &format!("{nav}<main>{html}</main>"),
+            outline::OUTLINE_CSS,
+            outline::OUTLINE_JS,
+        )
+    }
 }
 
 /// Wraps already-rendered document HTML in the shared page shell: styles,
 /// vendored highlight.js and mermaid, and the render-done signal.
 pub fn build_document_html(hosts: &Hosts, body: &str, extra_css: &str) -> String {
+    build_document_html_with(hosts, body, extra_css, "")
+}
+
+/// The shell with a page-specific script too (the outline's), run after
+/// mermaid so a diagram's height is settled before headings are measured.
+pub fn build_document_html_with(hosts: &Hosts, body: &str, extra_css: &str, extra_js: &str) -> String {
     format!(
         r#"<!DOCTYPE html>
 <html>
@@ -53,6 +73,9 @@ pub fn build_document_html(hosts: &Hosts, body: &str, extra_css: &str) -> String
 <script src="{render}/lib/mermaid.min.js"></script>
 <script>
 {mermaid_init}</script>
+<script>
+{extra_js}
+</script>
 </body>
 </html>
 "#,
@@ -62,6 +85,7 @@ pub fn build_document_html(hosts: &Hosts, body: &str, extra_css: &str) -> String
         extra_css = extra_css,
         body = body,
         mermaid_init = MERMAID_INIT_JS,
+        extra_js = extra_js,
     )
 }
 
@@ -108,5 +132,24 @@ mod tests {
         assert!(page.contains("chrome.webview.postMessage('render-done')"));
         assert!(page.contains("pre > code.language-mermaid"));
         assert!(page.contains("theme: 'dark'"));
+        assert!(!page.contains("id=\"idx\""), "short doc has no outline");
+    }
+
+    #[test]
+    fn long_markdown_gets_an_outline() {
+        let page = build_markdown_html(&hosts(), "# T
+
+## A
+
+text
+
+## B
+
+more
+");
+        assert!(page.contains("<nav id=\"idx\">"));
+        assert!(page.contains("<main>"));
+        assert!(page.contains("av-outline-target"), "outline css");
+        assert!(page.contains("querySelectorAll('#idx a')"), "outline js");
     }
 }

@@ -1,0 +1,51 @@
+/* Markdown outline: a port of Renderers.OutlineCss (Windows). */
+  /* body becomes the flex row; the document moves into <main> and keeps the
+     measure it had, centred in whatever space the outline leaves. */
+  html { scroll-behavior: smooth; }
+  body { max-width: none; margin: 0; padding: 0; display: flex; align-items: flex-start; }
+  main { flex: 1 1 auto; min-width: 0; max-width: 860px; margin: 0 auto; padding: 28px 36px 60px; }
+
+  #idx {
+    position: sticky; top: 0; flex: 0 0 250px;
+    max-height: 100vh; overflow-y: auto;
+    background: #252526; border-right: 1px solid #333;
+    font: 12px system-ui, sans-serif;
+  }
+  .idxhdr { padding: 7px 14px; color: #7A7A7A; font-size: 10px; letter-spacing: .08em;
+            text-transform: uppercase; border-bottom: 1px solid #333;
+            position: sticky; top: 0; background: #252526; z-index: 2; }
+  #idx ol { list-style: none; margin: 0; padding: 4px 0; }
+  #idx a { display: block; padding: 5px 14px; text-decoration: none; cursor: pointer;
+           border-left: 2px solid transparent; }
+  #idx a:hover { background: #313135; text-decoration: none; }
+  #idx a.on { background: #3A4048; border-left-color: #35B7F5; }
+  /* The enclosing section of the current heading stays marked, so the outline
+     answers "where am I" and not only "where can I go" */
+  #idx a.trail { border-left-color: #14506B; }
+  #idx .name { color: #D4D4D4; font-size: 11.5px; overflow-wrap: anywhere; }
+  #idx a.on .name { color: #FFFFFF; }
+  #idx .lv1 a { padding-left: 26px; }
+  #idx .lv2 a { padding-left: 38px; }
+  #idx .lv3 a { padding-left: 50px; }
+  #idx .lv1 .name { font-size: 11px; color: #B4B4B4; }
+  #idx .lv2 .name, #idx .lv3 .name { font-size: 11px; color: #9A9A9A; }
+
+  /* A 250px column inside a narrow window costs more than it gives */
+  @media (max-width: 700px) { #idx { display: none; } }
+
+  /* Jumped-to heading stays lit until you jump somewhere else, so it answers
+     "did I land where I meant to" as well as marking the spot. */
+  main :is(h1,h2,h3,h4,h5,h6) { scroll-margin-top: 12px; }
+  .av-outline-target {
+    background: rgba(255, 213, 79, .13);
+    box-shadow: inset 3px 0 0 #E3B341;
+    border-radius: 3px;
+  }
+
+  @media print {
+    body { display: block; max-width: none; margin: 0; padding: 0; }
+    #idx { display: none; }
+    main { max-width: none; margin: 0; padding: 0; }
+    /* Wherever you happened to be sitting isn't part of the document */
+    .av-outline-target { background: none; box-shadow: none; }
+  }

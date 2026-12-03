@@ -3,6 +3,8 @@ use std::sync::{Mutex, RwLock};
 
 use chrono::{DateTime, Local};
 
+use crate::ignore::IgnoreList;
+
 /// The folders the three custom protocols serve from. `watch` and `team` can be
 /// remapped at runtime (folder change / team toggle), so they live behind a lock.
 pub struct Dirs {
@@ -11,6 +13,8 @@ pub struct Dirs {
     pub render: PathBuf,
     pub lib: PathBuf,
     pub app_data: PathBuf,
+    /// Sync litter kept out of every scan (settings `ignore` / `ignoreDefaults`).
+    pub ignore: RwLock<IgnoreList>,
 }
 
 impl Dirs {
@@ -19,7 +23,10 @@ impl Dirs {
         std::fs::create_dir_all(&render)?;
         std::fs::create_dir_all(&watch)?;
 
+        // Before the first scan, or the litter it exists to hide gets a tab on the way past
+        let ignore = RwLock::new(IgnoreList::from_settings(&app_data));
         Ok(Self {
+            ignore,
             watch: RwLock::new(watch),
             team: RwLock::new(None),
             render,

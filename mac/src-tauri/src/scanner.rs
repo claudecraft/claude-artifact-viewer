@@ -9,11 +9,12 @@ use chrono::{DateTime, Local};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::ignore::IgnoreList;
 use crate::settings;
 use crate::show;
 use crate::state::{is_supported, path_eq, Dirs, FileEntry, Origin, Tabs, TabsState};
 
-pub fn scan_folder(dir: &Path, origin: Origin) -> Vec<FileEntry> {
+pub fn scan_folder(dir: &Path, origin: Origin, ignore: &IgnoreList) -> Vec<FileEntry> {
     let mut out: Vec<FileEntry> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -21,6 +22,12 @@ pub fn scan_folder(dir: &Path, origin: Origin) -> Vec<FileEntry> {
         .filter_map(|e| {
             let path = e.path();
             if !path.is_file() || !is_supported(&path) {
+                return None;
+            }
+            // Filtered here rather than at display time, so an ignored file is
+            // absent from everything downstream: no tab, no sidebar row, not
+            // searched, no closed/pinned state accruing against it.
+            if ignore.ignores(path.file_name()?.to_str()?) {
                 return None;
             }
             let last_write: DateTime<Local> = e.metadata().ok()?.modified().ok()?.into();
@@ -41,15 +48,16 @@ pub fn rescan(app: &AppHandle, select_latest: bool) {
     let watch = dirs.watch.read().unwrap().clone();
     let team_dir = dirs.team.read().unwrap().clone();
     let app_data = dirs.app_data.clone();
+    let ignore = dirs.ignore.read().unwrap().clone();
 
     let tabs = app.state::<Tabs>();
     let mut t = tabs.0.lock().unwrap();
 
-    let mut scanned = scan_folder(&watch, Origin::Mine);
+    let mut scanned = scan_folder(&watch, Origin::Mine, &ignore);
     // A shared folder can be offline, syncing, or gone; it must never take the
     // main folder down with it. scan_folder already contributes nothing on error.
     if let Some(td) = &team_dir {
-        scanned.extend(scan_folder(td, Origin::Team));
+        scanned.extend(scan_folder(td, Origin::Team, &ignore));
     }
     scanned.sort_by_key(|f| f.last_write);
 

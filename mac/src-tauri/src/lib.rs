@@ -6,6 +6,7 @@ mod capture;
 #[path = "capture_other.rs"]
 mod capture;
 mod commands;
+mod ignore;
 mod control;
 mod menu;
 #[cfg(target_os = "macos")]

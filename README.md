@@ -12,8 +12,9 @@ Code gets the "artifact panel" experience from the Claude desktop app.
 
 ![Artifact Viewer screenshot](docs/screenshot.png)
 
-<!-- TODO: two-minute video walkthrough goes here once recorded:
-▶ **[Watch the two-minute walkthrough](VIDEO-URL)** -->
+[![Watch the walkthrough (1:44)](docs/walkthrough-poster.png)](https://www.youtube.com/watch?v=BnmoDd3d4co)
+
+▶ **[Watch the walkthrough](https://www.youtube.com/watch?v=BnmoDd3d4co)** (1:44, with captions)
 
 - [Origin story](#origin-story)
 - [Quick explainer](#quick-explainer)
